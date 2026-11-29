@@ -12,7 +12,7 @@ repository scaffolding does not mark the security/runtime gates below complete.
 | Operational qualification | Provider upgrade/removal, alternate exchange routes, provider failures, leak checks and performance budgets | Required coordinated baseline/candidate rollback and guarded removal/reinstall qualification; mixed-version rolling upgrades unqualified |
 | Upstream design agreement | Maintainer discussion, overlap review with native policies, agreed first scope and configuration | Not submitted |
 | Upstream implementation | Focused patch on current Keycloak main, native functional tests, documentation, DCO and AI disclosure | Not started |
-| Stable extension release | Exact-source native/cluster/lifecycle matrix, published-rc.2 baseline, reviewed software-profile support policy and signed maintainer source | 0.1.0 preparation; publication requires its exact signed tag and complete release evidence |
+| Stable extension release | Exact-source native/cluster/lifecycle matrix, pinned previous-release baseline, reviewed software-profile support policy and signed maintainer source | Published 0.1.0; each patch such as 0.1.1 requires its exact signed tag and complete release evidence |
 
 The first upstream candidate should be small: optional lifetime/depth bounds
 integrated with native exchange. Full authority intersection, cluster evidence and
@@ -31,7 +31,7 @@ qualification are still required; the feature name is independent of product
 versioning. See the [selected contract](rfcs/RFC-0002-task-authorization.md).
 
 
-The [0.1.0 support policy](support-policy.md) defines the qualified release
+The [support policy](support-policy.md) defines the qualified release
 scope. Unsupported human delegation, mixed-version rolling upgrades, cache-only
 recovery and sustained-load guarantees remain explicit future work; they are not
 asserted by a stable artifact version or community directory entry.

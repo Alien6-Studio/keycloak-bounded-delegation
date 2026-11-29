@@ -134,8 +134,13 @@ def validate_lifecycle(proof, sdk, revision, jar_sha256, contract, baseline, ima
             "Missing or foreign provider lifecycle qualification")
     require(dry_run or proof.get("worktree_dirty") is False, "Lifecycle qualification must bind clean source")
     if "published_jars" in baseline:
-        require(proof["baseline"]["jar_sha256"] == baseline["published_jars"].get(sdk),
-                "Lifecycle baseline does not match the published SDK binary")
+        if sdk in baseline.get("source_built", []):
+            require(sdk not in baseline["published_jars"] and proof["baseline"].get("mode") == "source-built",
+                    "Lifecycle baseline must be the declared source rebuild for this SDK")
+        else:
+            require(proof["baseline"].get("mode") == "published"
+                    and proof["baseline"]["jar_sha256"] == baseline["published_jars"].get(sdk),
+                    "Lifecycle baseline does not match the published SDK binary")
 
 
 def package(sdk, output, dry_run=False):
@@ -216,14 +221,14 @@ def assemble(incoming, output, dry_run=False):
         shutil.copyfile(ROOT / name, output / name)
     notes = "\n".join([
         "# Keycloak Bounded Delegation " + version, "",
-        ("Experimental software-v1 prerelease." if "-" in version else "Qualified 0.1.0 release for the documented software-service-account profile."),
+        ("Experimental software-v1 prerelease." if "-" in version else "Qualified " + version + " release for the documented software-service-account profile."),
         "Independently maintained. The 0.x contract retains its initial-development marker; Keycloak upstream integration is not accepted.", "",
         "Source: `" + revision + "`. Qualified SDKs: " + ", ".join(contract["keycloak"]) + ".", "",
         "Assets include the SDK-specific provider, sources, Javadoc, CycloneDX inventory and native qualification evidence.",
         "Provided Keycloak dependencies are inventoried but not shaded into the provider.", "",
         "Two-node replay and coordinated provider replacement are qualified only for the recorded database-backed topology and exact SDKs.",
         "Mixed-version rolling upgrades, sustained production load, human delegation and cache-only recovery remain unqualified.",
-        "Operator 1.1.0 accepts rc.2 only; a consumer build explicitly supporting 0.1.0 is required before upgrading that deployment.",
+        "Published Hanko operators accept rc.2 and 0.1.0 only; a consumer build explicitly supporting " + version + " is required before upgrading that deployment.",
         "Offline JWT revocation is bounded by expiry. Withdraw grants and wait their maximum lifetime before removing enforcement.", "",
         "Verify SHA256SUMS and `gh attestation verify ASSET --repo Alien6-Studio/keycloak-bounded-delegation` before installation.",
         "Copy only the provider JAR matching your Keycloak SDK into providers/ and rebuild the server.", "",

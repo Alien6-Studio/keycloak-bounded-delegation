@@ -2,22 +2,22 @@
 
 ## Requirements
 
-Use an isolated server first and review the [0.1.0 support policy](support-policy.md).
+Use an isolated server first and review the [support policy](support-policy.md).
 Select a JAR matching exactly the running SDK in
 [compatibility.json](../compatibility.json), with Java 21. A realm administrator
 installs and activates the provider; an OAuth client cannot grant itself authority.
 
 ## Release downloads
 
-Download **0.1.0** and verify the binary matching your server. For Keycloak 26.8.1:
+Download **0.1.1** and verify the binary matching your server. For Keycloak 26.8.2:
 
 ```sh
-gh release download v0.1.0 --repo Alien6-Studio/keycloak-bounded-delegation \
-  --pattern bounded-delegation-0.1.0-keycloak-26.8.1.jar --pattern SHA256SUMS
+gh release download v0.1.1 --repo Alien6-Studio/keycloak-bounded-delegation \
+  --pattern bounded-delegation-0.1.1-keycloak-26.8.2.jar --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify bounded-delegation-0.1.0-keycloak-26.8.1.jar \
+gh attestation verify bounded-delegation-0.1.1-keycloak-26.8.2.jar \
   --repo Alien6-Studio/keycloak-bounded-delegation
-cp bounded-delegation-0.1.0-keycloak-26.8.1.jar "$KEYCLOAK_HOME/providers/"
+cp bounded-delegation-0.1.1-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
 "$KEYCLOAK_HOME/bin/kc.sh" build --features=stateless,declarative-ui
 ```
 
@@ -31,8 +31,8 @@ in `providers/`. See Keycloak's
 The release also supplies sources, Javadoc, SBOM and native/two-node/lifecycle
 reports. Verify the attested source matches the signed release and exact SDK.
 The 0.x wire contract retains `experimental: true`; it is independent of the
-stable artifact version. **Operator 1.1.0 accepts rc.2 only**. Keep rc.2 for that
-operator, or upgrade to a consumer explicitly supporting 0.1.0 before replacing
+stable artifact version. **Published Hanko operators accept extension rc.2 and 0.1.0 at most**. Keep an accepted
+version, or upgrade to a consumer explicitly supporting 0.1.1 before replacing
 the provider; see [consumer compatibility](integrations/hanko.md).
 
 ## Build from source
@@ -40,10 +40,10 @@ the provider; see [consumer compatibility](integrations/hanko.md).
 Use JDK 21 and the wrapper:
 
 ```sh
-./mvnw -Dkeycloak.version=26.8.1 verify
+./mvnw -Dkeycloak.version=26.8.2 verify
 ```
 
-The provider is `target/26.8.1/bounded-delegation-keycloak-26.8.1.jar`.
+The provider is `target/26.8.2/bounded-delegation-keycloak-26.8.2.jar`.
 Use the same installation and feature configuration as for a verified download.
 
 ## Native prerequisites

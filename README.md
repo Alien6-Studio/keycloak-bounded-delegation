@@ -3,9 +3,9 @@
 [![CI](https://github.com/Alien6-Studio/keycloak-bounded-delegation/actions/workflows/ci.yml/badge.svg)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java 21](https://img.shields.io/badge/Java-21-007396)](CONTRIBUTING.md)
-[![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.0%20%7C%2026.8.1-4d4d4d)](compatibility.json)
+[![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.0%20%7C%2026.8.1%20%7C%2026.8.2-4d4d4d)](compatibility.json)
 [![Contract: 0.x](https://img.shields.io/badge/contract-initial%20development-orange)](docs/support-policy.md)
-[![Release 0.1.0](https://img.shields.io/badge/release-0.1.0-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.0)
+[![Release 0.1.1](https://img.shields.io/badge/release-0.1.1-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.1)
 
 Identity and bounded delegation for **agentic infrastructure**, built on
 Keycloak's software service accounts.
@@ -70,18 +70,18 @@ See the [architecture](docs/architecture.md),
 
 ## Download and install
 
-Use a JAR matching the exact Keycloak server version: **26.7.5**, **26.8.0** or
-**26.8.1**, with Java 21. Download the provider from the
-[0.1.0 release](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.0).
-For Keycloak 26.8.1:
+Use a JAR matching the exact Keycloak server version: **26.7.5**, **26.8.0**,
+**26.8.1** or **26.8.2**, with Java 21. Download the provider from the
+[0.1.1 release](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.1).
+For Keycloak 26.8.2:
 
 ```sh
-gh release download v0.1.0 --repo Alien6-Studio/keycloak-bounded-delegation \
-  --pattern bounded-delegation-0.1.0-keycloak-26.8.1.jar --pattern SHA256SUMS
+gh release download v0.1.1 --repo Alien6-Studio/keycloak-bounded-delegation \
+  --pattern bounded-delegation-0.1.1-keycloak-26.8.2.jar --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify bounded-delegation-0.1.0-keycloak-26.8.1.jar \
+gh attestation verify bounded-delegation-0.1.1-keycloak-26.8.2.jar \
   --repo Alien6-Studio/keycloak-bounded-delegation
-cp bounded-delegation-0.1.0-keycloak-26.8.1.jar "$KEYCLOAK_HOME/providers/"
+cp bounded-delegation-0.1.1-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
 "$KEYCLOAK_HOME/bin/kc.sh" build --features=stateless,declarative-ui
 ```
 
@@ -96,12 +96,12 @@ software realm:
    resource and scopes, and set lifetime and depth limits.
 
 Follow the [installation guide](docs/installation.md),
-[administration guide](docs/administration.md) and [0.1.0 support policy](docs/support-policy.md).
+[administration guide](docs/administration.md) and [support policy](docs/support-policy.md).
 The console uses Keycloak's opt-in `declarative-ui` extension mechanism.
 Automated configuration remains available through the Admin API. The 0.x
 administrative contract retains its initial-development marker; exact SDK and
-version compatibility are required. Operator 1.1.0 keeps extension rc.2 until
-upgraded to a consumer build explicitly supporting 0.1.0.
+version compatibility are required. Published Hanko operators accept extension rc.2 and 0.1.0 at most;
+upgrade to a consumer build explicitly supporting 0.1.1 first.
 
 ## What it enforces
 
@@ -121,21 +121,21 @@ until expiry. See [security boundaries](SECURITY.md) and the [roadmap](docs/road
 ## Develop and contribute
 
 Build from source with **JDK 21** and the Maven wrapper (`./mvnw verify`).
-The default SDK is Keycloak **26.8.1**. Run the functional and console tests
+The default SDK is Keycloak **26.8.2**. Run the functional and console tests
 against a real Keycloak distribution:
 
 ```sh
-make integration-test KEYCLOAK_VERSION=26.8.1
+make integration-test KEYCLOAK_VERSION=26.8.2
 ```
 
 Use JDK 21 and Chrome; no Docker, Go or consumer repository is needed. Run SDK
 variants sequentially locally. See [testing](docs/testing.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md) for the full matrix and checks.
 
-Version **0.1.0** distributes versioned JARs, sources, Javadoc, SBOM, checksums,
+Version **0.1.1** distributes versioned JARs, sources, Javadoc, SBOM, checksums,
 provenance and per-SDK native/cluster/lifecycle evidence. The
 [release workflow](docs/releases.md) requalifies the exact signed source before
 preparing a draft for maintainer publication. Maven Central publication is not
-configured. Historical rc.2 assets and tags remain available unchanged.
+configured. Earlier assets and tags remain available unchanged.
 
 [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)

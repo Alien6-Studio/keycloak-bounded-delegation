@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Qualify Keycloak 26.8.2 alongside 26.7.5, 26.8.0 and 26.8.1 and make it the default SDK; pin its official image digest for the two-node lab.
+- Use the published 0.1.0 binaries as the SHA-256-pinned lifecycle baseline. Keycloak 26.8.2 has no 0.1.0 binary: its baseline is the signed 0.1.0 source rebuilt for that SDK, recorded as `source-built` and refused if a published binary exists.
+- Update Maven to 3.10.1, Spotless to 3.11.0, build-helper to 3.8.0, Surefire/Failsafe to 3.6.1, PyYAML to 6.0.4 and the SHA-pinned Java and Go setup actions.
+- Keycloak 26.8.2 accepts Admin REST API tokens only when issued with its built-in `kc-admin-api` client scope. Automation that manages bounded delegations with its own service account must be assigned that scope; the native regression covers both the refusal and the scoped path.
+- No change to the software-v1 wire contract, grant schema or administrative API.
+
 ## 0.1.0
 
 - Publish a qualified software-service-account release for exact Keycloak 26.7.5, 26.8.0 and 26.8.1 SDKs; retain the initial-development protocol marker and optional task authorization.

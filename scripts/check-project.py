@@ -22,7 +22,7 @@ def check(root=ROOT):
     pom = ET.parse(root / "pom.xml").getroot()
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
     policy = contract.get("release", {})
-    if policy != {"stable_version": "0.1.0", "support_policy": "docs/support-policy.md"}:
+    if policy != {"stable_version": "0.1.1", "support_policy": "docs/support-policy.md"}:
         raise ValueError("Stable release requires its exact reviewed support policy")
     default = pom.findtext("m:properties/m:keycloak.version", namespaces=ns)
     if default not in versions:
@@ -57,8 +57,10 @@ def check(root=ROOT):
     if (lifetime.get("required_for_release") is not True or lifetime.get("checks") != list(lifecycle.CHECKS)
             or baseline.get("schema") != 1 or baseline.get("repository") != "Alien6-Studio/keycloak-bounded-delegation"
             or not re.fullmatch(r"[0-9a-f]{40}", baseline.get("revision", ""))
-            or baseline.get("tag") != "v0.1.0-rc.2"
-            or set(baseline.get("published_jars", {})) != set(versions)
+            or baseline.get("tag") != "v0.1.0"
+            or not baseline.get("published_jars") or not isinstance(baseline.get("source_built"), list)
+            or len(set(baseline["published_jars"])) + len(baseline["source_built"]) != len(versions)
+            or set(baseline["published_jars"]) | set(baseline["source_built"]) != set(versions)
             or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in baseline["published_jars"].values())):
         raise ValueError("Native lifecycle qualification inventory drift")
     for filename in ("ci.yml", "release.yml"):

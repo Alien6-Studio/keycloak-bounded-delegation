@@ -503,8 +503,11 @@ public class BoundedDelegationIT {
 
     @Test void administrationPermissionsAreRealmScopedForApiAndConsoleStorage() throws Exception {
         consoleOwnership();
-        String ordinary = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
+        String untargeted = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
         assertEquals(401, componentRequest("GET", diagnostics(), null, null).status());
+        // Keycloak 26.8.2 and later accept only tokens issued for the Admin API; earlier SDKs have no such scope.
+        if (adminApiScope("next")) assertEquals(401, componentRequest("GET", diagnostics(), null, untargeted).status());
+        String ordinary = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
         assertEquals(403, componentRequest("GET", diagnostics(), null, ordinary).status());
         assertEquals(403, componentRequest("POST", components(), consoleGrant("denied", "actor", "subject"), ordinary).status());
         grantManagementRoles("next", "view-realm");
@@ -791,6 +794,11 @@ public class BoundedDelegationIT {
     }
     @SuppressWarnings("unchecked") private Map<String, List<String>> config(Map<String, Object> value) { return (Map<String, List<String>>) value.get("config"); }
     private Result componentRequest(String method, String path, Object body, String bearer) throws Exception { return request(method, urls.getBase() + path, null, bearer, body); }
+    private boolean adminApiScope(String clientName) {
+        var scope = admin.realm(realm).clientScopes().findAll().stream().filter(candidate -> "kc-admin-api".equals(candidate.getName())).findFirst();
+        scope.ifPresent(found -> admin.realm(realm).clients().get(clients.get(clientName)).addDefaultClientScope(found.getId()));
+        return scope.isPresent();
+    }
     private void grantManagementRoles(String clientName, String... names) {
         var management = admin.realm(realm).clients().findByClientId("realm-management").getFirst();
         var user = admin.realm(realm).clients().get(clients.get(clientName)).getServiceAccountUser();
