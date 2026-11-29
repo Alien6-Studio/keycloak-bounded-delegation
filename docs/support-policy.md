@@ -46,7 +46,6 @@ coordinated maintenance window, preserve native database state, and withdraw
 grants/wait their bounded lifetime before removing enforcement. See
 [installation](installation.md) and [testing](testing.md) for the exact procedure.
 
-Published Hanko operators accept extension rc.2 and 0.1.0 at most. Their binaries
-are unchanged; use a consumer build explicitly supporting 0.1.1 before replacing
-that provider.
+Hanko operator 1.2.4 and later accept extension 0.1.1; earlier published operators
+accept rc.2 and 0.1.0 at most. Upgrade the operator before replacing that provider.
 Keycloak's community extension listing is independent of core Keycloak inclusion.

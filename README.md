@@ -100,8 +100,8 @@ Follow the [installation guide](docs/installation.md),
 The console uses Keycloak's opt-in `declarative-ui` extension mechanism.
 Automated configuration remains available through the Admin API. The 0.x
 administrative contract retains its initial-development marker; exact SDK and
-version compatibility are required. Published Hanko operators accept extension rc.2 and 0.1.0 at most;
-upgrade to a consumer build explicitly supporting 0.1.1 first.
+version compatibility are required. Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most;
+upgrade the operator to 1.2.4 or later first.
 
 ## What it enforces
 
