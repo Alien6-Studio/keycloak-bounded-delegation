@@ -109,5 +109,5 @@ gh attestation verify bounded-delegation-VERSION-keycloak-SDK.jar \
 
 Match the attested source and exact SDK to the intended release. Copy only its
 provider JAR to Keycloak's providers directory and rebuild the server. Review
-[activation and safe withdrawal](installation.md) before installing or removing it. Published Hanko operators accept extension rc.2 and 0.1.0 at most; a consumer build
-explicitly accepting 0.1.1 is needed before upgrading that deployment.
+[activation and safe withdrawal](installation.md) before installing or removing it. Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most; upgrade the
+operator to 1.2.4 or later before upgrading that deployment.

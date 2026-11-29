@@ -10,7 +10,7 @@ consumer harness revision and named outcomes. To run its optional real HTTPS
 interop tests, provide a clean checkout of that revision:
 
 ```sh
-make consumer-test KEYCLOAK_VERSION=26.8.1 QUALIFICATION_DIR=/path/to/pinned/hankoshell-operator
+make consumer-test KEYCLOAK_VERSION=26.8.2 QUALIFICATION_DIR=/path/to/pinned/hankoshell-operator
 ```
 
 The extension source and JAR are built here. The Go/race/controller harness runs
@@ -23,17 +23,15 @@ Hanko pins its own reviewed extension commit. A release here does not silently
 upgrade or enable a consumer's deployment. The software-v1 administrative wire
 contract is retained while the upstream design is discussed independently.
 
-The pinned harness covers Keycloak **26.7.5 and 26.8.1** and explicitly accepts
-extension rc.2 and 0.1.0 with every existing software/task guard; it does not
-yet accept 0.1.1 or Keycloak 26.8.2. Its window is
+The pinned harness covers Keycloak **26.7.5 and 26.8.2** and explicitly accepts
+extension rc.2, 0.1.0 and 0.1.1 with every existing software/task guard. Its window is
 recorded separately under `integrations.hanko.keycloak`. Unsupported consumer
 SDKs are rejected before build or Docker access.
 
-**Published Hanko operators accept extension rc.2 and 0.1.0 at most** (operator 1.1.0: rc.2 only).
+**Hanko operator 1.2.4 and later accept extension 0.1.1**; earlier published
+operators accept rc.2 and 0.1.0 at most (operator 1.1.0: rc.2 only).
 Installing extension 0.1.1 does not upgrade an operator's compiled capability
-checks. Keep an accepted extension version, or use a consumer release that
-explicitly includes 0.1.1 support. The
-new harness is a source interoperability result, not a claim that a new operator
-binary has been released. Preserve the database, native identities and journals
+checks. Upgrade the operator to 1.2.4 first, or keep an accepted extension
+version. Preserve the database, native identities and journals
 through a coordinated maintenance window; no mixed-version rolling upgrade is
 qualified.

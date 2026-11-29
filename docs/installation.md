@@ -31,8 +31,8 @@ in `providers/`. See Keycloak's
 The release also supplies sources, Javadoc, SBOM and native/two-node/lifecycle
 reports. Verify the attested source matches the signed release and exact SDK.
 The 0.x wire contract retains `experimental: true`; it is independent of the
-stable artifact version. **Published Hanko operators accept extension rc.2 and 0.1.0 at most**. Keep an accepted
-version, or upgrade to a consumer explicitly supporting 0.1.1 before replacing
+stable artifact version. **Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most**. Keep an accepted
+version, or upgrade the operator to 1.2.4 or later before replacing
 the provider; see [consumer compatibility](integrations/hanko.md).
 
 ## Build from source
