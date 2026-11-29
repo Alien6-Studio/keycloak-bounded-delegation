@@ -107,9 +107,10 @@ See the [task authorization contract](rfcs/RFC-0002-task-authorization.md).
 
 ## Provider replacement and removal
 
-`make lifecycle-test KEYCLOAK_VERSION=VERSION` downloads and verifies the actual published rc.2
+`make lifecycle-test KEYCLOAK_VERSION=VERSION` downloads and verifies the actual published 0.1.0
 provider JAR in [lifecycle-baseline.json](../lifecycle-baseline.json) for the
-same exact SDK. It replaces both lab JVMs while retaining their PostgreSQL
+same exact SDK. For an SDK listed under `source_built`, which 0.1.0 never
+shipped, it rebuilds the signed 0.1.0 source instead and records that mode. It replaces both lab JVMs while retaining their PostgreSQL
 database, native client/service-account identities and grant journal. Signed
 software exchanges and unexpired spent-actor refusal are checked before and
 after upgrade and rollback. Task authorization is enabled explicitly, exercised,

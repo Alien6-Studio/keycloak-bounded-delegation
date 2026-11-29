@@ -77,7 +77,7 @@ final class TaskContext {
     }
     static boolean enabled(KeycloakSession session, RealmModel realm) {
         return session != null && realm != null && SoftwareProfile.ID.equals(realm.getAttribute(GrantDocument.REALM_ATTRIBUTE))
-                && Set.of("26.7.5", "26.8.0", "26.8.1").contains(Version.VERSION) && SoftwareProfile.SDK.equals(Version.VERSION)
+                && Set.of("26.7.5", "26.8.0", "26.8.1", "26.8.2").contains(Version.VERSION) && SoftwareProfile.SDK.equals(Version.VERSION)
                 && PROFILE.equals(realm.getAttribute(PROFILE_ATTRIBUTE)) && Profile.isFeatureEnabled(Profile.Feature.STATELESS)
                 && Profile.isFeatureEnabled(Profile.Feature.TOKEN_EXCHANGE_STANDARD_V2) && realm.getAttribute(ISSUER_ATTRIBUTE) != null;
     }

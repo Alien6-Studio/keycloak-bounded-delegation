@@ -24,13 +24,15 @@ upgrade or enable a consumer's deployment. The software-v1 administrative wire
 contract is retained while the upstream design is discussed independently.
 
 The pinned harness covers Keycloak **26.7.5 and 26.8.1** and explicitly accepts
-extension rc.2 and 0.1.0 with every existing software/task guard. Its window is
+extension rc.2 and 0.1.0 with every existing software/task guard; it does not
+yet accept 0.1.1 or Keycloak 26.8.2. Its window is
 recorded separately under `integrations.hanko.keycloak`. Unsupported consumer
 SDKs are rejected before build or Docker access.
 
-The published operator **1.1.0 accepts rc.2 only**. Installing extension 0.1.0 does
-not upgrade that operator's compiled capability checks. Keep rc.2 for operator
-1.1.0, or use a consumer release that explicitly includes 0.1.0 support. The
+**Published Hanko operators accept extension rc.2 and 0.1.0 at most** (operator 1.1.0: rc.2 only).
+Installing extension 0.1.1 does not upgrade an operator's compiled capability
+checks. Keep an accepted extension version, or use a consumer release that
+explicitly includes 0.1.1 support. The
 new harness is a source interoperability result, not a claim that a new operator
 binary has been released. Preserve the database, native identities and journals
 through a coordinated maintenance window; no mixed-version rolling upgrade is

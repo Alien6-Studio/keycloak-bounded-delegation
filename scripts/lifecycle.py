@@ -1,6 +1,8 @@
 """Qualify coordinated provider upgrade, guarded rollback, removal and reinstall.
 
-The actual published rc.2 JAR is checksum-verified for each SDK. Only the lab's two labelled
+The actual published 0.1.0 JAR is checksum-verified for each SDK it was released for. An SDK
+qualified later has no published predecessor: its baseline is the exact 0.1.0 tagged source
+rebuilt for that SDK and recorded as source-built. Only the lab's two labelled
 nodes are replaced; their PostgreSQL database, native identities and journals
 remain. Tokens/credentials and OpenSSL inputs stay in the private lab directory.
 """
@@ -44,14 +46,18 @@ def require(value, reason):
 
 
 def baseline_source(pin, sdk):
+    published, rebuilt = pin.get("published_jars", {}), pin.get("source_built", [])
     require(pin.get("schema") == 1 and pin.get("repository") == "Alien6-Studio/keycloak-bounded-delegation"
             and re.fullmatch(r"[0-9a-f]{40}", pin.get("revision", ""))
-            and pin.get("tag") == "v0.1.0-rc.2"
-            and re.fullmatch(r"[0-9a-f]{64}", pin.get("published_jars", {}).get(sdk, "")),
-            "Invalid published lifecycle baseline pin")
+            and pin.get("tag") == "v0.1.0" and isinstance(published, dict) and isinstance(rebuilt, list)
+            and (sdk in published) != (sdk in rebuilt)
+            and (sdk in rebuilt or re.fullmatch(r"[0-9a-f]{64}", published[sdk])),
+            "Invalid lifecycle baseline pin")
+    if sdk in rebuilt:
+        return rebuilt_baseline(pin, sdk), "source-built"
     directory = ROOT / ".tools/cache/lifecycle-releases" / pin["revision"]
     directory.mkdir(parents=True, exist_ok=True)
-    name = "bounded-delegation-0.1.0-rc.2-keycloak-" + sdk + ".jar"
+    name = "bounded-delegation-" + pin["tag"][1:] + "-keycloak-" + sdk + ".jar"
     jar = directory / name
     if not jar.exists():
         url = "https://github.com/" + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + name
@@ -61,10 +67,36 @@ def baseline_source(pin, sdk):
                 content = response.read(5 * 1024 * 1024 + 1)
             require(0 < len(content) <= 5 * 1024 * 1024, "Published baseline JAR exceeds its budget")
             staged.write_bytes(content)
-            require(digest(staged) == pin["published_jars"][sdk], "Published lifecycle baseline checksum mismatch")
+            require(digest(staged) == published[sdk], "Published lifecycle baseline checksum mismatch")
             staged.rename(jar)
-    require(not jar.is_symlink() and digest(jar) == pin["published_jars"][sdk],
-            "Lifecycle baseline differs from its published rc.2 JAR")
+    require(not jar.is_symlink() and digest(jar) == published[sdk],
+            "Lifecycle baseline differs from its published 0.1.0 JAR")
+    return jar, "published"
+
+
+def rebuilt_baseline(pin, sdk):
+    # No 0.1.0 binary was published for this SDK: rebuild the exact tagged source instead.
+    directory = ROOT / ".tools/cache/lifecycle" / pin["revision"]
+    if not directory.exists():
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory.parent) as temporary:
+            source = Path(temporary) / "source"
+            source.mkdir()
+            for args in (("init", "--quiet"), ("remote", "add", "origin", "https://github.com/" + pin["repository"] + ".git"),
+                         ("fetch", "--quiet", "--depth=1", "origin", pin["revision"]), ("checkout", "--quiet", "--detach", "FETCH_HEAD")):
+                subprocess.run(["git", "--no-replace-objects", *args], cwd=source, check=True, timeout=120)
+            source.rename(directory)
+    head = subprocess.check_output(["git", "--no-replace-objects", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
+    dirty = subprocess.check_output(["git", "--no-replace-objects", "status", "--porcelain"], cwd=directory, text=True).strip()
+    remote = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=directory, text=True).strip()
+    require(not directory.is_symlink() and head == pin["revision"] and not dirty
+            and remote == "https://github.com/" + pin["repository"] + ".git", "Modified lifecycle baseline source")
+    env = {**os.environ, "MAVEN_USER_HOME": os.environ.get("MAVEN_USER_HOME", str(ROOT / ".tools/maven-user"))}
+    subprocess.run([str(directory / "mvnw"), "-B", "-ntp", "-Dkeycloak.version=" + sdk,
+                    "-Dmaven.repo.local=" + os.environ.get("MAVEN_REPO_LOCAL", str(ROOT / ".tools/maven")),
+                    "-DskipTests", "package"], cwd=directory, env=env, check=True, timeout=300)
+    jar = directory / "target" / sdk / ("bounded-delegation-keycloak-" + sdk + ".jar")
+    require(jar.is_file() and not jar.is_symlink(), "Rebuilt lifecycle baseline is missing")
     return jar
 
 
@@ -349,7 +381,7 @@ def main():
     report.unlink(missing_ok=True)
     candidate = target / ("bounded-delegation-keycloak-" + args.keycloak_version + ".jar")
     candidate_hash = digest(candidate)
-    baseline = baseline_source(pin, args.keycloak_version)
+    baseline, mode = baseline_source(pin, args.keycloak_version)
     baseline_hash = digest(baseline)
     with tempfile.TemporaryDirectory(prefix="bounded-lifecycle-") as temporary:
         lab = Lab(Path(temporary), args.keycloak_version, baseline, pins)
@@ -368,10 +400,12 @@ def main():
                     and (final_revision, final_dirty) == (revision, dirty), "Lifecycle evidence incomplete or source/provider changed")
             report.parent.mkdir(exist_ok=True)
             report.write_text(json.dumps({"schema": 1, "complete": True, "revision": revision, "worktree_dirty": dirty,
-                "keycloak": args.keycloak_version, "jar_sha256": candidate_hash, "baseline": {**pin, "jar_sha256": baseline_hash},
+                "keycloak": args.keycloak_version, "jar_sha256": candidate_hash, "baseline": {**pin, "mode": mode, "jar_sha256": baseline_hash},
                 "images": {"keycloak": pins["keycloak"][args.keycloak_version], "postgres": pins["postgres"]},
                 "checks": fixture.checks, "measurements": fixture.timings, "completed_at": datetime.now(timezone.utc).isoformat(),
-                "limits": ["coordinated two-node restart; no mixed-version rolling upgrade", "one published rc.2 baseline per matching SDK",
+                "limits": ["coordinated two-node restart; no mixed-version rolling upgrade", 
+                           "one published 0.1.0 baseline for the matching SDK" if mode == "published"
+                           else "0.1.0 tagged source rebuilt for this SDK; no published 0.1.0 binary exists for it",
                            "task grants cancelled/withdrawn and expired before rollback", "provider removal requires explicit native exchange disable",
                            "offline JWTs retain their residual lifetime; business transactions are outside the issuer"]}, indent=2) + "\n")
         except Exception:

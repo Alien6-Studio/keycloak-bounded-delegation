@@ -37,11 +37,20 @@ class ReleaseTests(unittest.TestCase):
                  "images": {"postgres": images["postgres"], "keycloak": images["keycloak"]["26.8.1"]}, "worktree_dirty": False}
         release.validate_lifecycle(valid, "26.8.1", "a" * 40, "c" * 64, contract, baseline, images)
         published = {**baseline, "published_jars": {"26.8.1": "d" * 64}}
-        release.validate_lifecycle({**valid, "baseline": {**published, "jar_sha256": "d" * 64}},
+        release.validate_lifecycle({**valid, "baseline": {**published, "mode": "published", "jar_sha256": "d" * 64}},
                                    "26.8.1", "a" * 40, "c" * 64, contract, published, images)
-        with self.assertRaises(ValueError):
-            release.validate_lifecycle({**valid, "baseline": {**published, "jar_sha256": "e" * 64}},
-                                       "26.8.1", "a" * 40, "c" * 64, contract, published, images)
+        for proof in ({**published, "mode": "published", "jar_sha256": "e" * 64}, {**published, "jar_sha256": "d" * 64},
+                      {**published, "mode": "source-built", "jar_sha256": "d" * 64}):
+            with self.subTest(proof=proof), self.assertRaises(ValueError):
+                release.validate_lifecycle({**valid, "baseline": proof}, "26.8.1", "a" * 40, "c" * 64, contract, published, images)
+        rebuilt = {**baseline, "published_jars": {"26.8.0": "d" * 64}, "source_built": ["26.8.1"]}
+        release.validate_lifecycle({**valid, "baseline": {**rebuilt, "mode": "source-built", "jar_sha256": "e" * 64}},
+                                   "26.8.1", "a" * 40, "c" * 64, contract, rebuilt, images)
+        # A rebuild is never accepted silently or for an SDK that has a published binary.
+        for pin, mode in ((rebuilt, "published"), ({**rebuilt, "published_jars": {"26.8.1": "e" * 64}}, "source-built")):
+            with self.subTest(pin=pin, mode=mode), self.assertRaises(ValueError):
+                release.validate_lifecycle({**valid, "baseline": {**pin, "mode": mode, "jar_sha256": "e" * 64}},
+                                           "26.8.1", "a" * 40, "c" * 64, contract, pin, images)
         for change in ({"complete": False}, {"revision": "b" * 40}, {"keycloak": "26.8.0"}, {"jar_sha256": "e" * 64},
                        {"baseline": {**baseline, "revision": "e" * 40, "jar_sha256": "d" * 64}}, {"baseline": baseline},
                        {"checks": {}}, {"checks": dict.fromkeys(contract["checks"], False)}, {"images": {}}, {"worktree_dirty": True}):
@@ -92,29 +101,31 @@ class ReleaseTests(unittest.TestCase):
                 release.verify_tag("example/extension", "v0.1.0-rc.1", changed.__getitem__)
 
     def test_stable_snapshot_and_malformed_tags_fail_before_network(self):
-        for tag in ("v0.1.1", "v0.2.0", "v0.1.0-SNAPSHOT", "main", "v01.0.0-rc.1", "v0.1.0-rc.1\n", "v0.1.0-rc.1;echo bad"):
+        for tag in ("v0.1.0", "v0.1.2", "v0.2.0", "v0.1.0-SNAPSHOT", "main", "v01.0.0-rc.1", "v0.1.0-rc.1\n", "v0.1.0-rc.1;echo bad"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.verify_tag("example/extension", tag, lambda path: self.fail("unexpected network"))
 
     def test_stable_tag_keeps_the_same_signature_and_ancestry_guards(self):
         docs = self.metadata()
-        docs = {key.replace("v0.1.0-rc.1", "v0.1.0"): value for key, value in docs.items()}
-        docs["git/ref/tags/v0.1.0"]["ref"] = "refs/tags/v0.1.0"
-        docs["git/tags/" + "b" * 40]["tag"] = "v0.1.0"
-        result = release.verify_tag("example/extension", "v0.1.0", docs.__getitem__)
+        docs = {key.replace("v0.1.0-rc.1", "v0.1.1"): value for key, value in docs.items()}
+        docs["git/ref/tags/v0.1.1"]["ref"] = "refs/tags/v0.1.1"
+        docs["git/tags/" + "b" * 40]["tag"] = "v0.1.1"
+        result = release.verify_tag("example/extension", "v0.1.1", docs.__getitem__)
         self.assertFalse(result["prerelease"])
         docs["git/tags/" + "b" * 40]["verification"]["verified"] = False
         with self.assertRaises(ValueError):
-            release.verify_tag("example/extension", "v0.1.0", docs.__getitem__)
+            release.verify_tag("example/extension", "v0.1.1", docs.__getitem__)
 
     def test_stable_release_needs_the_declared_version_and_support_document(self):
-        self.assertFalse(release.release_version("0.1.0")["prerelease"])
+        self.assertFalse(release.release_version("0.1.1")["prerelease"])
         self.assertTrue(release.release_version("0.1.0-rc.2")["prerelease"])
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(ValueError):
-                release.release_version("0.1.0", root=Path(temporary))
+                release.release_version("0.1.1", root=Path(temporary))
         with self.assertRaises(ValueError):
-            release.release_version("0.1.0", {"release": {"stable_version": "0.2.0"}})
+            release.release_version("0.1.1", {"release": {"stable_version": "0.2.0"}})
+        with self.assertRaises(ValueError):
+            release.release_version("0.1.0")
 
     def test_provider_rejects_missing_metadata_wrong_version_or_shaded_classes(self):
         with tempfile.TemporaryDirectory() as temporary:

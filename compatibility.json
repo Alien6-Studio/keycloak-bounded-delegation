@@ -3,14 +3,15 @@
   "contract": "bounded-delegation/software-v1",
   "state": "experimental",
   "release": {
-    "stable_version": "0.1.0",
+    "stable_version": "0.1.1",
     "support_policy": "docs/support-policy.md"
   },
   "java": 21,
   "keycloak": [
     "26.7.5",
     "26.8.0",
-    "26.8.1"
+    "26.8.1",
+    "26.8.2"
   ],
   "native": {
     "test_class": "io.alien6.keycloak.delegation.BoundedDelegationIT",

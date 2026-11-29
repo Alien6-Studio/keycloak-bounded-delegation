@@ -2,7 +2,7 @@
 
 ## Version and scope
 
-Version **0.1.0** is prepared as the qualified software-service-account release
+Version **0.1.1** is the qualified software-service-account release
 under the [support policy](support-policy.md). The stable publisher accepts only
 the exact `release.stable_version` declared in `compatibility.json`, with its
 reviewed support document. SNAPSHOTs and unreviewed stable versions are refused.
@@ -13,8 +13,11 @@ existing wire bytes. Qualification covers the recorded exact SDKs and native
 database-backed topology; it does not establish human delegation, sustained-load
 SLAs, cache-only recovery or mixed-version rolling upgrade support.
 
-The published rc.2 binaries are the immutable lifecycle baseline, pinned by
-SHA-256 for each SDK. The rc.1 tag remains an unpublished historical candidate.
+The published 0.1.0 binaries are the immutable lifecycle baseline, pinned by
+SHA-256 for each SDK they exist for. An SDK first qualified by this version
+(26.8.2) has no earlier binary: its baseline is the signed 0.1.0 source rebuilt
+for that SDK, and its evidence records `source-built` instead of `published`.
+The rc.1 tag remains an unpublished historical candidate.
 Existing tags and published assets are never moved, reused or overwritten.
 
 One project version covers the extension contract. Every qualified Keycloak SDK
@@ -50,6 +53,7 @@ coordinates must never be overwritten with different SDK builds.
 make release-dry-run KEYCLOAK_VERSION=26.7.5
 make release-dry-run KEYCLOAK_VERSION=26.8.0
 make release-dry-run KEYCLOAK_VERSION=26.8.1
+make release-dry-run KEYCLOAK_VERSION=26.8.2
 ```
 
 Each command runs native, two-node database-state and provider lifecycle qualification, generates all SDK assets and checks the
@@ -62,11 +66,11 @@ does not exercise production GitHub OIDC signing or remote publication.
 
 1. Review the roadmap, compatibility window, dependency/security findings and
    release notes. Close only qualification work supported by actual evidence.
-2. Prepare a PR changing the POM to `0.1.0`, reviewing CHANGELOG.md and updating
+2. Prepare a PR changing the POM and `release.stable_version` to the new version, reviewing CHANGELOG.md and updating
    README release status/badges and the supported-version security policy. Keep
    the complete SDK matrix and required `Extension checks` / CodeQL gates green.
 3. Merge through protected main. Create a **signed annotated** tag such as
-   `v0.1.0` for that exact GitHub-Verified source commit and push the tag.
+   `v0.1.1` for that exact GitHub-Verified source commit and push the tag.
    Both source and tag must be GitHub Verified; lightweight, foreign and moved
    tag identities are rejected. The workflow never creates or rewrites tags.
    Start the workflow while main still identifies that exact tagged commit.
@@ -76,7 +80,7 @@ does not exercise production GitHub OIDC signing or remote publication.
 4. Run the `Draft release` workflow **from main**, supplying that existing tag:
 
    ```sh
-   gh workflow run release.yml --ref main -f tag=v0.1.0
+   gh workflow run release.yml --ref main -f tag=v0.1.1
    ```
 
 5. Eligibility verifies tag/source signatures, protected-main ancestry and POM
@@ -105,5 +109,5 @@ gh attestation verify bounded-delegation-VERSION-keycloak-SDK.jar \
 
 Match the attested source and exact SDK to the intended release. Copy only its
 provider JAR to Keycloak's providers directory and rebuild the server. Review
-[activation and safe withdrawal](installation.md) before installing or removing it. Operator 1.1.0 requires rc.2; a consumer build
-explicitly accepting 0.1.0 is needed before upgrading that deployment.
+[activation and safe withdrawal](installation.md) before installing or removing it. Published Hanko operators accept extension rc.2 and 0.1.0 at most; a consumer build
+explicitly accepting 0.1.1 is needed before upgrading that deployment.

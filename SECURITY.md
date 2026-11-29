@@ -2,7 +2,7 @@
 
 ## Support and reporting
 
-This independent private-SPI extension publishes qualified version `0.1.0`
+This independent private-SPI extension publishes qualified version `0.1.1`
 under its [support policy](docs/support-policy.md). The 0.x wire contract retains
 its initial-development marker.
 Only Keycloak versions listed in [compatibility.json](compatibility.json) are
@@ -55,7 +55,7 @@ Dependencies and Actions have weekly Dependabot updates; secret scanning, push
 protection, dependency alerts and private vulnerability reporting are enabled.
 The release workflow can create a draft release only after verified-tag and
 complete SDK qualification gates. Stable publication requires the exact reviewed version/support policy and the
-complete native, two-node database-state and published-rc.2 lifecycle evidence. It never creates tags or deploys to Maven Central; see
+complete native, two-node database-state and pinned-0.1.0-baseline lifecycle evidence. It never creates tags or deploys to Maven Central; see
 [the release policy](docs/releases.md).
 
 The draft release publisher uses the [reviewed `release` environment](.github/release-environment.json), restricted to workflow
