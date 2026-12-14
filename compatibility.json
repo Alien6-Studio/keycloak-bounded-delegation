@@ -4,7 +4,7 @@
   "state": "experimental",
   "release": {
     "stable_version": "0.1.1",
-    "support_policy": "docs/support-policy.md"
+    "support_policy": "SECURITY.md"
   },
   "java": 21,
   "keycloak": [
@@ -29,6 +29,7 @@
       "distinctFreshActorsAllowBoundedFanOutAndSpentActorsNeverRetry",
       "distinctProtectedAudiencesNeverShareResourceAuthority",
       "duplicateFormFieldsAndClaimMapperInjectionCannotWidenAuthority",
+      "eachProviderRefusalNamesItsBoundedReason",
       "independentAdministrativeWritesPreserveBothGrantsAndRevocationEvidence",
       "inheritedDepthRefusesTheThirdHop",
       "intersectsBothInputsAndGrantAndBoundsAudienceExpiryAndClaims",
@@ -42,6 +43,8 @@
       "recreatedTaskIssuerCannotReusePreviousBearer",
       "replacedAdministrativeIdentityBindingRefusesIssuance",
       "replacedNativeClientCannotInheritConsoleDelegation",
+      "requestersOutsideTheProfileKeepNativeExchange",
+      "requestsOutsideTheBoundedShapeNameTheirRefusal",
       "shortInputBoundsOutputAndUnusedExpiredInputCannotIssue",
       "taskApprovalCannotSurvivePolicyWithdrawalExpiryOrClaimStripping",
       "unknownProfileAndTaskParametersCannotSelectOrdinaryExchange",

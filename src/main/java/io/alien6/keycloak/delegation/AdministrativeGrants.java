@@ -11,6 +11,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import org.keycloak.authorization.AuthorizationProvider;
+import org.keycloak.authorization.model.Scope;
 import org.keycloak.component.ComponentModel;
 import org.keycloak.component.ComponentValidationException;
 import org.keycloak.models.ClientModel;
@@ -30,9 +31,20 @@ final class AdministrativeGrants {
     static final String NATIVE_ID = "@keycloak.client.uuid";
     static final String TYPE = UiPageProvider.class.getName();
     private static final String OWNER = "keycloak-admin-console";
+    private static final String ACTOR = "actor";
+    private static final String SUBJECT = "subject";
+    private static final String AUDIENCE = "audience";
+    private static final String SCOPES = "scopes";
+    private static final String ENABLED = "enabled";
+    private static final String MAX_DEPTH = "maxDepth";
+    private static final String MAX_TTL = "maxTTLSeconds";
+    private static final String ACTOR_ID = "actorId";
+    private static final String SUBJECT_ID = "subjectId";
+    private static final String AUDIENCE_ID = "audienceId";
+    private static final String RESOURCE_ID = "resourceId";
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
-    private static final Set<String> FIELDS = Set.of("name", "actor", "subject", "audience", "resource", "scopes", "enabled",
-            "maxDepth", "maxTTLSeconds", "actorId", "subjectId", "audienceId", "resourceId", "realm", "providerId", "id");
+    private static final Set<String> FIELDS = Set.of("name", ACTOR, SUBJECT, AUDIENCE, "resource", SCOPES, ENABLED,
+            MAX_DEPTH, MAX_TTL, ACTOR_ID, SUBJECT_ID, AUDIENCE_ID, RESOURCE_ID, "realm", "providerId", "id");
 
     private AdministrativeGrants() {}
 
@@ -47,17 +59,17 @@ final class AdministrativeGrants {
         require(realm.getId().equals(model.getParentId()), "A delegation must belong to its own realm.");
         require(model.getConfig().keySet().stream().allMatch(FIELDS::contains), "Unknown delegation field.");
         for (var field : model.getConfig().entrySet()) {
-            require(field.getValue() != null && field.getValue().size() <= (field.getKey().equals("scopes") ? 128 : 1), "Invalid field cardinality.");
+            require(field.getValue() != null && field.getValue().size() <= (field.getKey().equals(SCOPES) ? 128 : 1), "Invalid field cardinality.");
             field.getValue().forEach(AdministrativeGrants::text);
         }
         text(model.get("name"));
         model.setName(model.get("name"));
-        require(Set.of("true", "false").contains(model.get("enabled")), "Choose whether the delegation is enabled.");
-        number(model, "maxDepth", SoftwareProfile.MAX_DEPTH);
-        number(model, "maxTTLSeconds", SoftwareProfile.MAX_TTL_SECONDS);
-        var actor = client(session, realm, model.get("actor"));
-        var subject = client(session, realm, model.get("subject"));
-        var audience = client(session, realm, model.get("audience"));
+        require(Set.of("true", "false").contains(model.get(ENABLED)), "Choose whether the delegation is enabled.");
+        number(model, MAX_DEPTH, SoftwareProfile.MAX_DEPTH);
+        number(model, MAX_TTL, SoftwareProfile.MAX_TTL_SECONDS);
+        var actor = client(session, realm, model.get(ACTOR));
+        var subject = client(session, realm, model.get(SUBJECT));
+        var audience = client(session, realm, model.get(AUDIENCE));
         require(!actor.equals(subject), "Actor and subject must be different clients.");
         require(actor.isServiceAccountsEnabled() && subject.isServiceAccountsEnabled(), "Actor and subject need enabled service accounts.");
         require(OIDCAdvancedConfigWrapper.fromClientModel(actor).isStandardTokenExchangeEnabled(), "Enable standard token exchange on the actor first.");
@@ -69,23 +81,23 @@ final class AdministrativeGrants {
         var resource = authorization.getStoreFactory().getResourceStore().findByName(server, model.get("resource"));
         require(resource != null && !resource.isOwnerManagedAccess(), "Choose an existing administrator-managed resource name on the audience.");
         var scopes = scopes(model);
-        require(resource.getScopes().stream().map(s -> s.getName()).collect(Collectors.toSet()).containsAll(scopes),
+        require(resource.getScopes().stream().map(Scope::getName).collect(Collectors.toSet()).containsAll(scopes),
                 "Every scope must already belong to the selected resource.");
         ComponentModel previous = model.getId() == null ? null : realm.getComponent(model.getId());
-        for (var binding : Map.of("actorId", actor.getId(), "subjectId", subject.getId(), "audienceId", audience.getId(), "resourceId", resource.getId()).entrySet()) {
+        for (var binding : Map.of(ACTOR_ID, actor.getId(), SUBJECT_ID, subject.getId(), AUDIENCE_ID, audience.getId(), RESOURCE_ID, resource.getId()).entrySet()) {
             require(previous == null ? model.get(binding.getKey()) == null : binding.getValue().equals(previous.get(binding.getKey())),
                     "Client and resource identities are immutable. Create a new delegation when replacing them.");
             model.put(binding.getKey(), binding.getValue());
         }
         var others = components(realm).stream().filter(c -> !c.getId().equals(model.getId())).toList();
         require(others.size() < 1024, "The realm delegation limit has been reached.");
-        require(others.stream().filter(c -> audience.getId().equals(c.get("audienceId"))).count() < 128, "The audience delegation limit has been reached.");
-        require(others.stream().noneMatch(c -> actor.getId().equals(c.get("actorId")) && subject.getId().equals(c.get("subjectId"))
-                && audience.getId().equals(c.get("audienceId"))), "This actor, subject and audience already have a delegation.");
+        require(others.stream().filter(c -> audience.getId().equals(c.get(AUDIENCE_ID))).count() < 128, "The audience delegation limit has been reached.");
+        require(others.stream().noneMatch(c -> actor.getId().equals(c.get(ACTOR_ID)) && subject.getId().equals(c.get(SUBJECT_ID))
+                && audience.getId().equals(c.get(AUDIENCE_ID))), "This actor, subject and audience already have a delegation.");
     }
 
     static void protectActor(KeycloakSession session, RealmModel realm, ComponentModel model) {
-        var actor = session.clients().getClientById(realm, model.get("actorId"));
+        var actor = session.clients().getClientById(realm, model.get(ACTOR_ID));
         if (actor != null && actor.getAttribute(GrantDocument.ACTOR_ATTRIBUTE) == null) {
             // Retain this guard after withdrawal: omitting actor_token must not turn revocation into ordinary exchange.
             actor.setAttribute(GrantDocument.ACTOR_ATTRIBUTE, OWNER);
@@ -103,18 +115,18 @@ final class AdministrativeGrants {
         if (external != null) return external;
         List<Map<String, Object>> grants = new ArrayList<>();
         for (var model : components(realm)) {
-            if (!audience.getId().equals(model.get("audienceId")) || !"true".equals(model.get("enabled"))) continue;
-            var actor = identity(session, realm, model.get("actorId"));
-            var subject = identity(session, realm, model.get("subjectId"));
+            if (!audience.getId().equals(model.get(AUDIENCE_ID)) || !"true".equals(model.get(ENABLED))) continue;
+            var actor = identity(session, realm, model.get(ACTOR_ID));
+            var subject = identity(session, realm, model.get(SUBJECT_ID));
             Map<String, Object> grant = new TreeMap<>();
             grant.put("name", model.getId());
-            grant.put("actor", binding(actor));
-            grant.put("subject", binding(subject));
-            grant.put("authority", Map.of("scopes", List.of(), "realmRoles", List.of(), "clientRoles", Map.of(),
-                    "permissions", new TreeMap<>(Map.of(model.get("resourceId"), new TreeSet<>(scopes(model))))));
+            grant.put(ACTOR, binding(actor));
+            grant.put(SUBJECT, binding(subject));
+            grant.put("authority", Map.of(SCOPES, List.of(), "realmRoles", List.of(), "clientRoles", Map.of(),
+                    "permissions", new TreeMap<>(Map.of(model.get(RESOURCE_ID), new TreeSet<>(scopes(model))))));
             grant.put("conditions", List.of(condition(actor), condition(subject)));
-            grant.put("maxDepth", number(model, "maxDepth", SoftwareProfile.MAX_DEPTH));
-            grant.put("maxTTLSeconds", number(model, "maxTTLSeconds", SoftwareProfile.MAX_TTL_SECONDS));
+            grant.put(MAX_DEPTH, number(model, MAX_DEPTH, SoftwareProfile.MAX_DEPTH));
+            grant.put(MAX_TTL, number(model, MAX_TTL, SoftwareProfile.MAX_TTL_SECONDS));
             grants.add(grant);
         }
         if (grants.isEmpty()) throw new Bounds.Rejected("grant_unavailable");
@@ -122,7 +134,7 @@ final class AdministrativeGrants {
         var document = new TreeMap<String, Object>();
         document.put("version", 1); document.put("phase", "Committed"); document.put("ownerUID", OWNER);
         document.put("revision", ChainState.hash(json(grants))); document.put("realmID", realm.getId());
-        document.put("audience", binding(audience)); document.put("grants", grants); document.put("retiredActors", List.of());
+        document.put(AUDIENCE, binding(audience)); document.put("grants", grants); document.put("retiredActors", List.of());
         return json(document);
     }
 
@@ -152,7 +164,7 @@ final class AdministrativeGrants {
         return client;
     }
     private static Set<String> scopes(ComponentModel model) {
-        List<String> values = model.getConfig().get("scopes");
+        List<String> values = model.getConfig().get(SCOPES);
         require(values != null && !values.isEmpty() && values.size() <= 128, "Choose at least one resource scope.");
         values.forEach(AdministrativeGrants::text);
         require(Set.copyOf(values).size() == values.size(), "Resource scopes must be unique.");
@@ -160,7 +172,7 @@ final class AdministrativeGrants {
     }
     private static int number(ComponentModel model, String key, int ceiling) {
         String value = model.get(key);
-        require(value != null && value.matches("[1-9][0-9]{0,2}"), "Use a positive whole number for " + key + ".");
+        require(value != null && value.matches("[1-9]\\d{0,2}"), "Use a positive whole number for " + key + ".");
         int result = Integer.parseInt(value);
         require(result <= ceiling, key + " exceeds the software profile limit of " + ceiling + ".");
         return result;

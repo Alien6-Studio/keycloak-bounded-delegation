@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java 21](https://img.shields.io/badge/Java-21-007396)](CONTRIBUTING.md)
 [![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.0%20%7C%2026.8.1%20%7C%2026.8.2-4d4d4d)](compatibility.json)
-[![Contract: 0.x](https://img.shields.io/badge/contract-initial%20development-orange)](docs/support-policy.md)
+[![Contract: 0.x](https://img.shields.io/badge/contract-initial%20development-orange)](SECURITY.md#support-policy)
 [![Release 0.1.1](https://img.shields.io/badge/release-0.1.1-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.1)
 
 Identity and bounded delegation for **agentic infrastructure**, built on
@@ -15,39 +15,29 @@ extension lets one act on behalf of another with **bounded permissions, audience
 lifetime and delegation depth**. A protected tool or API can distinguish who is
 acting, for whom, and which operations the resulting token permits.
 
-This is an independent Apache-2.0 extension maintained by Alien6 Studio. We are
-preparing a focused contribution to native Keycloak; no upstream proposal has
-been submitted or accepted. [Read the integration plan](docs/upstream-proposal.md).
+This is an independent Apache-2.0 extension maintained by Alien6 Studio. A focused
+contribution to native Keycloak is planned; nothing has been submitted or
+accepted upstream (see the [roadmap](docs/roadmap.md)).
 
-## What it brings to agentic infrastructure
+## What it brings
 
-An orchestrator, a worker agent and a tool server have different responsibilities
-and need distinct identities and permissions. Authenticating a worker establishes
-its identity; a delegated tool call also needs a verified relationship to the
-software principal whose authority it exercises. This extension provides that
-relationship and enforces its limits at token issuance:
-
-- **Distinct software identities.** Use native Keycloak clients and service
-  accounts for agents, workers and protected services. The extension verifies
-  separate actor and delegating subject identities against their current native
-  bindings. Account provisioning and authentication remain with Keycloak.
+- **Distinct software identities.** Agents, workers and protected services use
+  native Keycloak clients and service accounts. The extension verifies separate
+  actor and subject identities against their current native bindings.
 - **Permission limited to the requested work.** Delegated resource/scope
   permissions must be allowed by both input tokens, current native authorization
-  policies and an explicit grant. The output targets one tool or API audience,
-  with bounded expiry and depth.
-- **Who acts for whom.** The signed token preserves the subject and the acting
-  identity in `act`, including inherited actor history when software delegation
-  chains. Receivers can verify the delegation relationship as well as the caller.
-- **Optional approval for a particular task.** A trusted task authority binds an
-  approval to the exact actor/subject inputs, audience, permissions and operation
-  parameters. Approval is single-use for issuance; the protected recipient checks
-  the task online before each operation, including cancellation and current policy.
+  policies and an explicit grant. The output targets one audience, with bounded
+  expiry and depth.
+- **Who acts for whom.** The signed token keeps the subject and the acting
+  identity in `act`, including inherited actor history across chained delegation.
+- **Optional approval for a particular task.** A trusted task authority binds a
+  single-use approval to exact inputs, audience, permissions and operation
+  parameters; the recipient checks the task online before each operation. See
+  [task authorization](docs/task-authorization.md).
 
 For example, an orchestrator can delegate reading one invoice to a worker through
-an MCP tool for **30 seconds and one hop**. The tool verifies the signed token and
-its invoice/read permission. Writing the invoice or using that token at a
-different API is refused. With task authorization enabled, the tool also checks
-that the particular approved operation is still authorized.
+an MCP tool for **30 seconds and one hop**. Writing the invoice or using that
+token at a different API is refused.
 
 ```mermaid
 flowchart LR
@@ -59,21 +49,14 @@ flowchart LR
   T -->|"Online check for task-required calls"| K
 ```
 
-The adapter keeps credentials and tokens outside model prompts and outputs.
-The recipient verifies signature, issuer, audience, expiry and resource/scope
-permissions. A downstream API uses its own audience and separately authorized
-token. A2A assignment handling and MCP tool execution live in the integrating
-services; the extension supplies protocol-independent delegation controls.
-See the [architecture](docs/architecture.md),
-[task authorization contract](docs/rfcs/RFC-0002-task-authorization.md) and
-[Hanko integration](docs/integrations/hanko.md) for trust boundaries and compatibility.
+The adapter keeps credentials and tokens outside model prompts and outputs. A2A
+and MCP handling live in the integrating services; the extension supplies
+protocol-independent delegation controls. See the [architecture](docs/architecture.md).
 
-## Download and install
+## Install
 
-Use a JAR matching the exact Keycloak server version: **26.7.5**, **26.8.0**,
-**26.8.1** or **26.8.2**, with Java 21. Download the provider from the
-[0.1.1 release](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.1).
-For Keycloak 26.8.2:
+Use the JAR matching the exact Keycloak server version (**26.7.5**, **26.8.0**,
+**26.8.1** or **26.8.2**) with Java 21. For Keycloak 26.8.2:
 
 ```sh
 gh release download v0.1.1 --repo Alien6-Studio/keycloak-bounded-delegation \
@@ -85,57 +68,62 @@ cp bounded-delegation-0.1.1-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
 "$KEYCLOAK_HOME/bin/kc.sh" build --features=stateless,declarative-ui
 ```
 
-Set `KEYCLOAK_HOME` to the matching server first, then restart it with the same
-features enabled. The qualified two-node topology uses shared PostgreSQL and
-native database-backed state; select it explicitly on every node. In a dedicated
-software realm:
+Restart every node with the same features. `stateless` keeps single-use state in
+the database (the qualified two-node topology uses shared PostgreSQL);
+`declarative-ui` enables the console forms and can be omitted for API-only use.
+Never install the sources or Javadoc JARs in `providers/`. To build from source:
+`./mvnw -Dkeycloak.version=26.8.2 verify` produces
+`target/26.8.2/bounded-delegation-keycloak-26.8.2.jar`.
 
-1. Configure the service-account clients and native Authorization Services policies.
-2. Activate **Realm settings → Bounded delegation**.
-3. Open **Bounded delegations**, select actor, subject and audience, enter the
-   resource and scopes, and set lifetime and depth limits.
+Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most; upgrade the
+operator first (see [Hanko integration](docs/integrations/hanko.md)).
 
-Follow the [installation guide](docs/installation.md),
-[administration guide](docs/administration.md) and [support policy](docs/support-policy.md).
-The console uses Keycloak's opt-in `declarative-ui` extension mechanism.
-Automated configuration remains available through the Admin API. The 0.x
-administrative contract retains its initial-development marker; exact SDK and
-version compatibility are required. Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most;
-upgrade the operator to 1.2.4 or later first.
+## Configure
+
+In a realm dedicated to software delegation:
+
+1. Create confidential OIDC actor and subject clients with service accounts, and
+   enable standard token exchange on the actor.
+2. Make the audience an Authorization Services resource server in enforcing mode,
+   with resources, scopes and native policies authorizing both clients.
+3. Activate **Realm settings → Bounded delegation**.
+4. Open **Bounded delegations**, select actor, subject and audience, enter the
+   resource and scopes, and set lifetime (≤ 600 s) and depth (≤ 4).
+
+The same configuration is available through the component Admin API; see the
+[configuration reference](docs/configuration.md) and
+[examples/administrative-grant.json](examples/administrative-grant.json).
+
+The requester then calls the realm's standard token endpoint:
+
+```sh
+curl -s "$KEYCLOAK_URL/realms/$REALM/protocol/openid-connect/token" \
+  -u "$ACTOR_CLIENT_ID:$ACTOR_CLIENT_SECRET" \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token="$SUBJECT_TOKEN" \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d actor_token="$ACTOR_TOKEN" \
+  -d actor_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d audience=api
+```
+
+Keep tokens and client secrets out of shell history and logs.
 
 ## What it enforces
 
 - Resource/scope permissions shared by both input tokens, the grant and current native policies.
 - One declared audience, at most **600 seconds** and **four inherited hops**.
-- Actor replay protection and refusal of stale identity bindings or changed ancestor grants.
-- Console/API administration with native permissions, validation and administrative audit events.
-- Optional [task authorization](docs/rfcs/RFC-0002-task-authorization.md), with issuer-controlled single-use approval, cancellation and mandatory online recipient checks.
+- Actor replay protection; refusal of stale identity bindings and changed ancestor grants.
+- Console/API administration with native permissions, validation and admin events.
 
 The current profile supports **software service accounts and UMA permissions**.
-Human delegation, sustained production load and unlisted topologies remain outside qualification. A disposable
-[two-node suite](docs/testing.md#two-node-failure-qualification) covers the explicit
-database-backed single-use topology; this does not certify other cache topologies.
-Withdrawing a grant stops future issuance; existing offline JWTs remain valid
-until expiry. See [security boundaries](SECURITY.md) and the [roadmap](docs/roadmap.md).
+Human delegation, sustained production load and unlisted cache topologies are not
+qualified. Withdrawing a grant stops future issuance; already issued offline JWTs
+remain valid until expiry. See [SECURITY.md](SECURITY.md).
 
 ## Develop and contribute
 
-Build from source with **JDK 21** and the Maven wrapper (`./mvnw verify`).
-The default SDK is Keycloak **26.8.2**. Run the functional and console tests
-against a real Keycloak distribution:
-
-```sh
-make integration-test KEYCLOAK_VERSION=26.8.2
-```
-
-Use JDK 21 and Chrome; no Docker, Go or consumer repository is needed. Run SDK
-variants sequentially locally. See [testing](docs/testing.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md) for the full matrix and checks.
-
-Version **0.1.1** distributes versioned JARs, sources, Javadoc, SBOM, checksums,
-provenance and per-SDK native/cluster/lifecycle evidence. The
-[release workflow](docs/releases.md) requalifies the exact signed source before
-preparing a draft for maintainer publication. Maven Central publication is not
-configured. Earlier assets and tags remain available unchanged.
-
-[Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)
+Build with **JDK 21** and the Maven wrapper (`./mvnw verify`), then run the
+functional and console tests against a real Keycloak distribution with
+`make integration-test KEYCLOAK_VERSION=26.8.2`. See [CONTRIBUTING.md](CONTRIBUTING.md)
+for the test matrix and release process.

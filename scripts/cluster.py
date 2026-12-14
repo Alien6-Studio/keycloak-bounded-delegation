@@ -23,6 +23,7 @@ from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+LAB_LABEL = "bounded.lab="
 
 
 def digest(path):
@@ -107,7 +108,7 @@ class Lab:
         nodes = []
         for node in self.nodes:
             data = json.loads(self.docker("stats", "--no-stream", "--format", "{{json .}}", node))
-            match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*(B|KiB|MiB|GiB|TiB|kB|MB|GB)", data["MemUsage"].split("/")[0].strip())
+            match = re.fullmatch(r"((?a:\d+(?:\.\d+)?))\s*(B|KiB|MiB|GiB|TiB|kB|MB|GB)", data["MemUsage"].split("/")[0].strip())
             if match is None:
                 raise ValueError("Unexpected container memory sample")
             factors = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4, "kB": 1000, "MB": 1000**2, "GB": 1000**3}
@@ -119,7 +120,7 @@ class Lab:
         return {"runtime": runtime, "nodes": nodes, "sampling": "Docker point-in-time after tests; not peak memory", "time": datetime.now(timezone.utc).isoformat()}
 
     def container(self, suffix, *args):
-        identifier = self.docker("create", "--name", self.name + "-" + suffix, "--label", "bounded.lab=" + self.name, *args)
+        identifier = self.docker("create", "--name", self.name + "-" + suffix, "--label", LAB_LABEL + self.name, *args)
         if not re.fullmatch(r"[0-9a-f]{64}", identifier):
             raise ValueError("Created container identity unavailable")
         self.containers.append(identifier)
@@ -134,20 +135,22 @@ class Lab:
         # cannot traverse its 0700 parent. Everything is removed on lab exit.
         key.chmod(0o644)
         certificate.chmod(0o644)
-        return ssl.create_default_context(cafile=str(certificate))
+        context = ssl.create_default_context(cafile=str(certificate))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
 
     def start(self):
         context = self.certificates()
-        self.network = self.docker("network", "create", "--label", "bounded.lab=" + self.name, self.name)
+        self.network = self.docker("network", "create", "--label", LAB_LABEL + self.name, self.name)
         cache_name = self.name + "-cache"
-        self.cache_network = self.docker("network", "create", "--label", "bounded.lab=" + self.name, cache_name)
+        self.cache_network = self.docker("network", "create", "--label", LAB_LABEL + self.name, cache_name)
         cache_metadata = json.loads(self.docker("network", "inspect", self.cache_network))[0]
         subnet = ipaddress.ip_network(cache_metadata["IPAM"]["Config"][0]["Subnet"])
         # Let Docker allocate a free range, then declare that same owned range
         # explicitly. Linux engines require a user-configured subnet for --ip.
         self.docker("network", "rm", self.cache_network)
         self.cache_network = None
-        self.cache_network = self.docker("network", "create", "--internal", "--label", "bounded.lab=" + self.name,
+        self.cache_network = self.docker("network", "create", "--internal", "--label", LAB_LABEL + self.name,
                                          "--subnet", str(subnet), cache_name)
         cache_addresses = [str(subnet.network_address + index) for index in (10, 11)]
         database_env = self.directory / "postgres.env"

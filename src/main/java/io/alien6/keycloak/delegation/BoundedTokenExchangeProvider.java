@@ -53,64 +53,7 @@ public final class BoundedTokenExchangeProvider extends StandardTokenExchangePro
                     || client.isPublicClient() || !client.isEnabled()) throw new Bounds.Rejected("requester_disabled");
             var subjectResult = verify(params.getSubjectToken(), params.getSubjectTokenType());
             subject = subjectResult.token();
-            if (params.getActorToken() == null) {
-                if (client.getAttribute(GrantDocument.ACTOR_ATTRIBUTE) != null
-                        || subject.getOtherClaims().get("act") != null || subject.getOtherClaims().get("may_act") != null) {
-                    throw new Bounds.Rejected("actor_required");
-                }
-                if (!super.supports(context)) throw new Bounds.Rejected("exchange_unsupported");
-                return super.tokenExchange();
-            }
-            var actorResult = verify(params.getActorToken(), params.getActorTokenType());
-            actor = actorResult.token();
-            if (actor.getOtherClaims().containsKey(TaskContext.CLAIM) || subject.getOtherClaims().containsKey(TaskContext.CLAIM)) {
-                throw new Bounds.Rejected("task_chain_unsupported");
-            }
-            if (subject.getConfirmation() != null || actor.getConfirmation() != null) throw new Bounds.Rejected("sender_constraint_unsupported");
-            String requestedType = params.getRequestedTokenType();
-            if (requestedType != null && !OAuth2Constants.ACCESS_TOKEN_TYPE.equals(requestedType)) throw new Bounds.Rejected("token_type_unsupported");
-            if (actor.getSubject().equals(subject.getSubject())) throw new Bounds.Rejected("identities_equal");
-            if (params.getAudience() == null || params.getAudience().size() != 1) throw new Bounds.Rejected("audience_required");
-            target = session.clients().getClientByClientId(realm, params.getAudience().getFirst());
-            if (target == null || !target.isEnabled()) throw new Bounds.Rejected("audience_unavailable");
-            String configuration = AdministrativeGrants.configuration(session, realm, target);
-            GrantDocument document = GrantDocument.parse(configuration);
-            if (!"Committed".equals(document.phase()) || !realm.getId().equals(document.realmID())
-                    || !document.audience().resolve(session, realm).equals(target)) throw new Bounds.Rejected("grant_unavailable");
-            var candidates = document.grants().stream().filter(candidate -> candidate.actor().id().equals(client.getId())
-                    && candidate.subject().id().equals(subjectResult.user().getServiceAccountClientLink())).toList();
-            if (candidates.size() != 1) throw new Bounds.Rejected("grant_ambiguous_or_missing");
-            grant = candidates.getFirst();
-            ClientModel actorClient = grant.actor().resolve(session, realm);
-            ClientModel subjectClient = grant.subject().resolve(session, realm);
-            softwareIdentity(actorClient, actorResult.user(), actor);
-            softwareIdentity(subjectClient, subjectResult.user(), subject);
-            grant.authorize(session, realm, actorClient, actorResult.user());
-            grant.authorize(session, realm, subjectClient, subjectResult.user());
-            if (!actorClient.equals(client)) throw new Bounds.Rejected("actor_binding");
-            var actorChain = ChainState.read(session, realm, actor);
-            var subjectChain = ChainState.read(session, realm, subject);
-            chain = actorChain.extend(subjectChain, target, configuration, grant);
-            Authority allowed = NativeAuthority.fromToken(actor).intersect(NativeAuthority.fromToken(subject)).intersect(grant.authority());
-            Set<String> scopes = params.getScope() == null ? allowed.scopes() : NativeAuthority.scopes(params.getScope());
-            requested = new Authority(scopes, allowed.realmRoles(), allowed.clientRoles(), allowed.permissions());
-            if (requested.permissions().isEmpty()) throw new Bounds.Rejected("authority_exceeded");
-            currentActor = NativeAuthority.current(session, realm, target, actorClient, actorResult.user(), actor, grant.authority());
-            currentSubject = NativeAuthority.current(session, realm, target, subjectClient, subjectResult.user(), subject, grant.authority());
-            long now = Time.currentTime();
-            // Validate before consuming an actor or creating a transient exchange session.
-            Bounds.evaluate(new Bounds.Input(NativeAuthority.fromToken(actor), actor.getExp(), actorChain.depth()),
-                    new Bounds.Input(NativeAuthority.fromToken(subject), subject.getExp(), subjectChain.depth()),
-                    new Bounds.Grant(grant.authority(), chain.maxDepth(), chain.maxTTLSeconds()),
-                    requested, currentActor, currentSubject, now, now + chain.maxTTLSeconds());
-            validateResources();
-            task = TaskContext.admit(session, realm, document, configuration, grant, actor, subject, requested,
-                    formParams.getFirst("task_context"), now);
-            ChainState.consumeActor(session, realm, actor, now);
-            UserSessionModel transientSession = new UserSessionManager(session).createUserSession(
-                    KeycloakModelUtils.generateId(), realm, subjectResult.user(), subjectResult.user().getUsername(),
-                    clientConnection.getRemoteHost(), "client_auth", false, null, null, UserSessionModel.SessionPersistenceState.TRANSIENT);
-            return exchangeClientToClient(subjectResult.user(), transientSession, subject, true);
+            return params.getActorToken() == null ? nativeExchange() : boundedExchange(subjectResult);
         } catch (Bounds.Rejected ex) {
             event.error(Errors.INVALID_REQUEST);
             throw new CorsErrorResponseException(cors, OAuthErrorException.INVALID_REQUEST, ex.code(), Response.Status.BAD_REQUEST);
@@ -118,6 +61,90 @@ public final class BoundedTokenExchangeProvider extends StandardTokenExchangePro
             event.error(Errors.INVALID_REQUEST);
             throw new CorsErrorResponseException(cors, OAuthErrorException.INVALID_REQUEST, "bounded_input_invalid", Response.Status.BAD_REQUEST);
         }
+    }
+
+    private Response nativeExchange() {
+        if (client.getAttribute(GrantDocument.ACTOR_ATTRIBUTE) != null
+                || subject.getOtherClaims().get("act") != null || subject.getOtherClaims().get("may_act") != null) {
+            throw new Bounds.Rejected("actor_required");
+        }
+        if (!super.supports(context)) throw new Bounds.Rejected("exchange_unsupported");
+        return super.tokenExchange();
+    }
+
+    private Response boundedExchange(AuthenticationManager.AuthResult subjectResult) {
+        var actorResult = verify(params.getActorToken(), params.getActorTokenType());
+        actor = actorResult.token();
+        validateTokenPair();
+        target = session.clients().getClientByClientId(realm, params.getAudience().getFirst());
+        if (target == null || !target.isEnabled()) throw new Bounds.Rejected("audience_unavailable");
+        String configuration = AdministrativeGrants.configuration(session, realm, target);
+        GrantDocument document = committedDocument(configuration);
+        grant = selectGrant(document, subjectResult.user());
+        ClientModel actorClient = grant.actor().resolve(session, realm);
+        ClientModel subjectClient = grant.subject().resolve(session, realm);
+        authorizeIdentities(actorClient, actorResult.user(), subjectClient, subjectResult.user());
+        var actorChain = ChainState.read(session, realm, actor);
+        var subjectChain = ChainState.read(session, realm, subject);
+        chain = actorChain.extend(subjectChain, target, configuration, grant);
+        requested = requestedAuthority();
+        currentActor = NativeAuthority.current(session, realm, target, actorClient, actorResult.user(), actor, grant.authority());
+        currentSubject = NativeAuthority.current(session, realm, target, subjectClient, subjectResult.user(), subject, grant.authority());
+        long now = Time.currentTimeSeconds();
+        // Validate before consuming an actor or creating a transient exchange session.
+        Bounds.evaluate(new Bounds.Input(NativeAuthority.fromToken(actor), actor.getExp(), actorChain.depth()),
+                new Bounds.Input(NativeAuthority.fromToken(subject), subject.getExp(), subjectChain.depth()),
+                new Bounds.Grant(grant.authority(), chain.maxDepth(), chain.maxTTLSeconds()),
+                requested, new Bounds.Current(currentActor, currentSubject), now, now + chain.maxTTLSeconds());
+        validateResources();
+        task = TaskContext.admit(session, realm, new TaskContext.Admission(document, configuration, grant, actor, subject, requested,
+                formParams.getFirst("task_context")), now);
+        ChainState.consumeActor(session, realm, actor, now);
+        UserSessionModel transientSession = new UserSessionManager(session).createUserSession(
+                KeycloakModelUtils.generateId(), realm, subjectResult.user(), subjectResult.user().getUsername(),
+                clientConnection.getRemoteHost(), "client_auth", false, null, null, UserSessionModel.SessionPersistenceState.TRANSIENT);
+        return exchangeClientToClient(subjectResult.user(), transientSession, subject, true);
+    }
+
+    private void validateTokenPair() {
+        if (actor.getOtherClaims().containsKey(TaskContext.CLAIM) || subject.getOtherClaims().containsKey(TaskContext.CLAIM)) {
+            throw new Bounds.Rejected("task_chain_unsupported");
+        }
+        if (subject.getConfirmation() != null || actor.getConfirmation() != null) throw new Bounds.Rejected("sender_constraint_unsupported");
+        String requestedType = params.getRequestedTokenType();
+        if (requestedType != null && !OAuth2Constants.ACCESS_TOKEN_TYPE.equals(requestedType)) throw new Bounds.Rejected("token_type_unsupported");
+        if (actor.getSubject().equals(subject.getSubject())) throw new Bounds.Rejected("identities_equal");
+        if (params.getAudience() == null || params.getAudience().size() != 1) throw new Bounds.Rejected("audience_required");
+    }
+
+    private GrantDocument committedDocument(String configuration) {
+        GrantDocument document = GrantDocument.parse(configuration);
+        if (!"Committed".equals(document.phase()) || !realm.getId().equals(document.realmID())
+                || !document.audience().resolve(session, realm).equals(target)) throw new Bounds.Rejected("grant_unavailable");
+        return document;
+    }
+
+    private GrantDocument.Grant selectGrant(GrantDocument document, UserModel subjectUser) {
+        var candidates = document.grants().stream().filter(candidate -> candidate.actor().id().equals(client.getId())
+                && candidate.subject().id().equals(subjectUser.getServiceAccountClientLink())).toList();
+        if (candidates.size() != 1) throw new Bounds.Rejected("grant_ambiguous_or_missing");
+        return candidates.getFirst();
+    }
+
+    private void authorizeIdentities(ClientModel actorClient, UserModel actorUser, ClientModel subjectClient, UserModel subjectUser) {
+        softwareIdentity(actorClient, actorUser, actor);
+        softwareIdentity(subjectClient, subjectUser, subject);
+        grant.authorize(session, realm, actorClient, actorUser);
+        grant.authorize(session, realm, subjectClient, subjectUser);
+        if (!actorClient.equals(client)) throw new Bounds.Rejected("actor_binding");
+    }
+
+    private Authority requestedAuthority() {
+        Authority allowed = NativeAuthority.fromToken(actor).intersect(NativeAuthority.fromToken(subject)).intersect(grant.authority());
+        Set<String> scopes = params.getScope() == null ? allowed.scopes() : NativeAuthority.scopes(params.getScope());
+        Authority result = new Authority(scopes, allowed.realmRoles(), allowed.clientRoles(), allowed.permissions());
+        if (result.permissions().isEmpty()) throw new Bounds.Rejected("authority_exceeded");
+        return result;
     }
 
     private void validateForm() {
@@ -138,7 +165,7 @@ public final class BoundedTokenExchangeProvider extends StandardTokenExchangePro
         }
         var result = AuthenticationManager.verifyIdentityToken(session, realm, session.getContext().getUri(), clientConnection,
                 true, true, null, false, raw, headers, verifier -> {});
-        if (result == null || result.token().getExp() == null || result.token().getExp() <= Time.currentTime()) throw new Bounds.Rejected("token_invalid");
+        if (result == null || result.token().getExp() == null || result.token().getExp() <= Time.currentTimeSeconds()) throw new Bounds.Rejected("token_invalid");
         return result;
     }
 
@@ -182,11 +209,11 @@ public final class BoundedTokenExchangeProvider extends StandardTokenExchangePro
     @Override protected void checkRequestedAudiences(TokenManager.AccessTokenResponseBuilder response) {
         if (grant == null) { super.checkRequestedAudiences(response); return; }
         AccessToken output = response.getAccessToken();
-        long now = Time.currentTime();
+        long now = Time.currentTimeSeconds();
         Bounds.Decision decision = Bounds.evaluate(new Bounds.Input(NativeAuthority.fromToken(actor), actor.getExp(), 0),
                 new Bounds.Input(NativeAuthority.fromToken(subject), subject.getExp(), chain.depth() - 1),
                 new Bounds.Grant(grant.authority(), chain.maxDepth(), chain.maxTTLSeconds()), requested,
-                currentActor, currentSubject, now, output.getExp());
+                new Bounds.Current(currentActor, currentSubject), now, output.getExp());
         NativeAuthority.apply(output, decision.authority());
         output.exp(task == null ? decision.expiresAt() : Math.min(decision.expiresAt(), task.expiresAt()));
         output.audience(target.getClientId());

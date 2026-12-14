@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +39,7 @@ import org.keycloak.testframework.https.ManagedCertificates;
 import org.keycloak.testframework.server.KeycloakServerConfig;
 import org.keycloak.testframework.server.KeycloakServerConfigBuilder;
 import org.keycloak.testframework.server.KeycloakUrls;
+import org.keycloak.util.TokenUtil;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,15 +52,17 @@ import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.FluentWait;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Functional tests using Keycloak's own extension test framework and native Admin/OAuth APIs. */
 @KeycloakIntegrationTest(config = BoundedDelegationIT.Server.class)
-public class BoundedDelegationIT {
+class BoundedDelegationIT {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ACCESS = "urn:ietf:params:oauth:token-type:access_token";
     private static final String OWNER_ATTRIBUTE = "bounded.test.deployment";
@@ -172,7 +176,7 @@ public class BoundedDelegationIT {
         Result result = exchange("actor", subject, actor, Map.of());
         AccessToken token = issued(result);
         assertTrue(token.getExp() <= Math.min(verified(subject).getExp(), verified(actor).getExp()));
-        assertTrue(token.getExp() <= org.keycloak.common.util.Time.currentTime() + 30);
+        assertTrue(token.getExp() <= org.keycloak.common.util.Time.currentTimeSeconds() + 30);
         assertEquals(Set.of("invoice-api"), Set.of(token.getAudience()));
         assertEquals(Map.of(resource, Set.of("read")), NativeAuthority.fromToken(token).permissions());
         assertTrue(NativeAuthority.fromToken(token).realmRoles().isEmpty());
@@ -199,7 +203,7 @@ public class BoundedDelegationIT {
             document = new GrantDocument(1, "Committed", document.ownerUID(), "revision-recreated-" + name,
                     document.realmID(), document.audience(), List.of(rebound), List.of());
             save(document);
-            assertTrue(verified(name.equals("actor") ? previousActor : previousSubject).getExp() > org.keycloak.common.util.Time.currentTime(),
+            assertTrue(verified(name.equals("actor") ? previousActor : previousSubject).getExp() > org.keycloak.common.util.Time.currentTimeSeconds(),
                     "The old signed identity must still be unexpired");
             Result previous = exchange("actor", name.equals("subject") ? previousSubject : rpt("subject", "read"),
                     name.equals("actor") ? previousActor : rpt("actor", "read"), Map.of());
@@ -212,18 +216,18 @@ public class BoundedDelegationIT {
 
     @Test void recreatedTaskIssuerCannotReusePreviousBearer() throws Exception {
         enableTasks();
-        String previous = taskBearer("task-authority");
+        String previous = serviceBearer("task-authority");
         recreateSoftwareClient("task-authority");
         var realmState = admin.realm(realm).toRepresentation();
         var attributes = new HashMap<>(realmState.getAttributes());
         attributes.put(TaskContext.ISSUER_ATTRIBUTE, JSON.writeValueAsString(binding("task-authority")));
         realmState.setAttributes(attributes); admin.realm(realm).update(realmState);
         String actor = rpt("actor", "read"), subject = rpt("subject", "read");
-        assertTrue(verified(previous).getExp() > org.keycloak.common.util.Time.currentTime());
+        assertTrue(verified(previous).getExp() > org.keycloak.common.util.Time.currentTimeSeconds());
         Result refused = request("POST", taskURL() + "/contexts", null, previous, taskRegistration(actor, subject, 30));
         assertEquals(403, refused.status(), "A new issuer binding must not revive its previous identity's bearer");
         assertFalse(refused.body().hasNonNull("approval"));
-        assertEquals(201, request("POST", taskURL() + "/contexts", null, taskBearer("task-authority"), taskRegistration(actor, subject, 30)).status());
+        assertEquals(201, request("POST", taskURL() + "/contexts", null, serviceBearer("task-authority"), taskRegistration(actor, subject, 30)).status());
     }
 
     private void recreateSoftwareClient(String name) {
@@ -237,8 +241,8 @@ public class BoundedDelegationIT {
             assertEquals(201, response.getStatus());
         }
         clients.put(name, admin.realm(realm).clients().findByClientId(name).getFirst().getId());
-        assertFalse(previousID.equals(clients.get(name)), "Recreation must create a new native client");
-        assertFalse(previousUser.equals(admin.realm(realm).clients().get(clients.get(name)).getServiceAccountUser().getId()),
+        assertNotEquals(previousID, clients.get(name), "Recreation must create a new native client");
+        assertNotEquals(previousUser, admin.realm(realm).clients().get(clients.get(name)).getServiceAccountUser().getId(),
                 "Recreation must create a new native service-account user");
     }
 
@@ -277,7 +281,7 @@ public class BoundedDelegationIT {
         long expiry = Math.max(verified(actor).getExp(), verified(unused).getExp());
         AccessToken output = issued(exchange("actor", subject, actor, Map.of()));
         assertTrue(output.getExp() <= verified(actor).getExp());
-        while (org.keycloak.common.util.Time.currentTime() <= expiry) Thread.sleep(200);
+        awaitClockPast(expiry);
         Result result = exchange("actor", subject, unused, Map.of());
         denied(result);
         assertEquals("token_invalid", result.body().path("error_description").asText());
@@ -322,12 +326,66 @@ public class BoundedDelegationIT {
         }
     }
 
+    @Test void eachProviderRefusalNamesItsBoundedReason() throws Exception {
+        String subject = rpt("subject", "read");
+        Map<String, Map<String, String>> refusals = new LinkedHashMap<>();
+        Map<String, String> crowded = new HashMap<>();
+        for (int i = 0; i < 25; i++) crowded.put("extension_" + i, "x");
+        refusals.put("request_limit", crowded);
+        refusals.put("exchange_unsupported", Map.of("requested_issuer", "foreign"));
+        refusals.put("token_invalid", Map.of("actor_token_type", "urn:ietf:params:oauth:token-type:id_token"));
+        refusals.put("audience_unavailable", Map.of("audience", "missing-client"));
+        refusals.put("bounded_input_invalid", Map.of("scope", "s".repeat(513)));
+        for (var refusal : refusals.entrySet()) {
+            assertRefused(refusal.getKey(), exchange("actor", subject, rpt("actor", "read"), refusal.getValue()));
+        }
+        assertRefused("identities_equal", exchange("actor", rpt("actor", "read"), rpt("actor", "read"), Map.of()));
+        assertRefused("grant_ambiguous_or_missing", exchange("next", subject, rpt("next", "read"), Map.of()));
+        assertRefused("software_identity_required", exchange("subject", rpt("next", "read"), rpt("actor", "read"), Map.of()));
+    }
+
+    @Test void requestsOutsideTheBoundedShapeNameTheirRefusal() throws Exception {
+        String subject = rpt("subject", "read");
+        assertRefused("audience_required", token("actor", Map.of("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token", subject, "subject_token_type", ACCESS, "actor_token", rpt("actor", "read"), "actor_token_type", ACCESS)));
+        assertRefused("profile_unsupported", token("invoice-api", Map.of("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token", subject, "subject_token_type", ACCESS, "task_assertion", "untrusted")));
+        issued(exchange("actor", subject, rpt("actor", "read"), Map.of("resource", "https://api.example.test/invoice",
+                "requested_token_type", ACCESS)));
+        attributes("actor", Map.of("standard.token.exchange.enabled", "false"));
+        assertRefused("requester_disabled", exchange("actor", subject, rpt("actor", "read"), Map.of()));
+    }
+
+    @Test void requestersOutsideTheProfileKeepNativeExchange() throws Exception {
+        Result result = token("invoice-api", Map.of("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token", rpt("subject", "read"), "subject_token_type", ACCESS));
+        assertFalse(issued(result).getOtherClaims().containsKey("act"));
+    }
+
+    private void assertRefused(String code, Result result) {
+        denied(result);
+        assertEquals(code, result.body().path("error_description").asText());
+    }
+
     @Test void actorRemovalCannotFallThroughToOrdinaryExchange() throws Exception {
         denied(token("actor", Map.of("grant_type", "urn:ietf:params:oauth:grant-type:token-exchange",
                 "subject_token", rpt("subject", "read"), "subject_token_type", ACCESS, "audience", "invoice-api")));
     }
 
     @Test void distinctProtectedAudiencesNeverShareResourceAuthority() throws Exception {
+        String secondResource = secondProtectedAudience();
+        String actor = rptAt("actor", "mcp-api", "read"), subject = rptAt("subject", "mcp-api", "read");
+        denied(exchange("actor", rpt("subject", "read"), actor, Map.of("audience", "mcp-api")));
+        denied(exchange("actor", subject, rpt("actor", "read"), Map.of("audience", "mcp-api")));
+        denied(exchange("actor", subject, actor, Map.of("audience", "mcp-api", "resource", "https://api.example.test/invoice")));
+        AccessToken output = issued(exchange("actor", subject, actor, Map.of("audience", "mcp-api", "resource", "https://mcp.example.test/invoice")));
+        assertEquals(Set.of("mcp-api"), Set.of(output.getAudience()), "Protected audiences overlapped");
+        assertEquals(Map.of(secondResource, Set.of("read")), NativeAuthority.fromToken(output).permissions(), "Resource authority crossed audiences");
+        denied(exchange("actor", rptAt("subject", "mcp-api", "read"), rpt("actor", "read"), Map.of()));
+    }
+
+    /** A second enforcing audience with its own resource and committed grant document; returns that resource id. */
+    private String secondProtectedAudience() throws Exception {
         ClientRepresentation recipient = new ClientRepresentation();
         recipient.setClientId("mcp-api"); recipient.setEnabled(true); recipient.setProtocol("openid-connect");
         recipient.setPublicClient(false); recipient.setFullScopeAllowed(false); recipient.setServiceAccountsEnabled(true);
@@ -353,14 +411,7 @@ public class BoundedDelegationIT {
                 List.of(condition("actor"), condition("subject")), 1, 30);
         GrantDocument second = new GrantDocument(1, "Committed", "mcp-owner", "mcp-revision", document.realmID(), binding("mcp-api"), List.of(grant), List.of());
         attributes("mcp-api", Map.of(GrantDocument.ATTRIBUTE, JSON.writeValueAsString(second)));
-        String actor = rptAt("actor", "mcp-api", "read"), subject = rptAt("subject", "mcp-api", "read");
-        denied(exchange("actor", rpt("subject", "read"), actor, Map.of("audience", "mcp-api")));
-        denied(exchange("actor", subject, rpt("actor", "read"), Map.of("audience", "mcp-api")));
-        denied(exchange("actor", subject, actor, Map.of("audience", "mcp-api", "resource", "https://api.example.test/invoice")));
-        AccessToken output = issued(exchange("actor", subject, actor, Map.of("audience", "mcp-api", "resource", "https://mcp.example.test/invoice")));
-        assertTrue(Set.of(output.getAudience()).equals(Set.of("mcp-api")), "Protected audiences overlapped");
-        assertTrue(NativeAuthority.fromToken(output).permissions().equals(Map.of(secondResource, Set.of("read"))), "Resource authority crossed audiences");
-        denied(exchange("actor", rptAt("subject", "mcp-api", "read"), rpt("actor", "read"), Map.of()));
+        return secondResource;
     }
 
     @Test void unknownProfileAndTaskParametersCannotSelectOrdinaryExchange() throws Exception {
@@ -454,21 +505,18 @@ public class BoundedDelegationIT {
 
     @Test void administrationCreatesUpdatesWithdrawsAndAuditsExecutableGrants() throws Exception {
         consoleOwnership();
-        var settings = admin.realm(realm).toRepresentation();
-        settings.setAdminEventsEnabled(true);
-        settings.setAdminEventsDetailsEnabled(false);
-        admin.realm(realm).update(settings);
+        enableAdminEvents();
         String id = created(admin("POST", components(), consoleGrant("first", "actor", "subject")));
-        AccessToken token = issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of()));
+        AccessToken token = directExchange();
         assertEquals(Map.of(resource, Set.of("read")), NativeAuthority.fromToken(token).permissions());
         JsonNode model = admin("GET", components() + "/" + id, null).body();
         ((com.fasterxml.jackson.databind.node.ObjectNode) model.path("config")).putArray("maxTTLSeconds").add("10");
         admin("PUT", components() + "/" + id, model);
-        assertTrue(issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of())).getExp() <= org.keycloak.common.util.Time.currentTime() + 10);
+        assertTrue(directExchange().getExp() <= org.keycloak.common.util.Time.currentTimeSeconds() + 10);
         assertEquals("configured", admin("GET", diagnostics(), null).body().path("grants").get(0).path("state").asText());
         ((com.fasterxml.jackson.databind.node.ObjectNode) model.path("config")).putArray("enabled").add("false");
         admin("PUT", components() + "/" + id, model);
-        denied(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of()));
+        assertDirectExchangeDenied();
         admin("DELETE", components() + "/" + id, null);
         assertTrue(admin("GET", diagnostics(), null).body().path("grants").isEmpty());
         actorRemovalCannotFallThroughToOrdinaryExchange();
@@ -478,6 +526,19 @@ public class BoundedDelegationIT {
         }
         assertTrue(operations.containsAll(Set.of("CREATE", "UPDATE", "DELETE")));
         assertEquals("keycloak-admin-console", admin.realm(realm).clients().get(clients.get("actor")).toRepresentation().getAttributes().get(GrantDocument.ACTOR_ATTRIBUTE));
+    }
+    private void enableAdminEvents() {
+        var settings = admin.realm(realm).toRepresentation();
+        settings.setAdminEventsEnabled(true);
+        settings.setAdminEventsDetailsEnabled(false);
+        admin.realm(realm).update(settings);
+    }
+    /** The fixture's ordinary actor-for-subject exchange with fresh inputs. */
+    private AccessToken directExchange() throws Exception {
+        return issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of()));
+    }
+    private void assertDirectExchangeDenied() throws Exception {
+        denied(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of()));
     }
 
     @Test void administrationRejectsInvalidAmbiguousAndExternallyOwnedChanges() throws Exception {
@@ -503,23 +564,26 @@ public class BoundedDelegationIT {
 
     @Test void administrationPermissionsAreRealmScopedForApiAndConsoleStorage() throws Exception {
         consoleOwnership();
-        String untargeted = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
-        assertEquals(401, componentRequest("GET", diagnostics(), null, null).status());
+        String untargeted = serviceBearer("next");
+        assertStatus(401, "GET", diagnostics(), null, null);
         // Keycloak 26.8.2 and later accept only tokens issued for the Admin API; earlier SDKs have no such scope.
-        if (adminApiScope("next")) assertEquals(401, componentRequest("GET", diagnostics(), null, untargeted).status());
-        String ordinary = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
-        assertEquals(403, componentRequest("GET", diagnostics(), null, ordinary).status());
-        assertEquals(403, componentRequest("POST", components(), consoleGrant("denied", "actor", "subject"), ordinary).status());
+        if (adminApiScope("next")) assertStatus(401, "GET", diagnostics(), null, untargeted);
+        String ordinary = serviceBearer("next");
+        assertStatus(403, "GET", diagnostics(), null, ordinary);
+        assertStatus(403, "POST", components(), consoleGrant("denied", "actor", "subject"), ordinary);
         grantManagementRoles("next", "view-realm");
-        String viewer = rawIssued(token("next", Map.of("grant_type", "client_credentials")));
-        assertEquals(200, componentRequest("GET", diagnostics(), null, viewer).status());
-        assertEquals(200, componentRequest("GET", components(), null, viewer).status());
-        assertEquals(403, componentRequest("POST", components(), consoleGrant("denied", "actor", "subject"), viewer).status());
-        assertEquals(403, componentRequest("GET", "/admin/realms/master/bounded-delegation", null, viewer).status());
+        String viewer = serviceBearer("next");
+        assertStatus(200, "GET", diagnostics(), null, viewer);
+        assertStatus(200, "GET", components(), null, viewer);
+        assertStatus(403, "POST", components(), consoleGrant("denied", "actor", "subject"), viewer);
+        assertStatus(403, "GET", "/admin/realms/master/bounded-delegation", null, viewer);
         String id = created(admin("POST", components(), consoleGrant("protected", "actor", "subject")));
         JsonNode model = admin("GET", components() + "/" + id, null).body();
-        assertEquals(403, componentRequest("PUT", components() + "/" + id, model, viewer).status());
-        assertEquals(403, componentRequest("DELETE", components() + "/" + id, null, viewer).status());
+        assertStatus(403, "PUT", components() + "/" + id, model, viewer);
+        assertStatus(403, "DELETE", components() + "/" + id, null, viewer);
+    }
+    private void assertStatus(int expected, String method, String path, Object body, String bearer) throws Exception {
+        assertEquals(expected, componentRequest(method, path, body, bearer).status(), method + " " + path);
     }
 
     @Test void realmActivationRequiresExplicitSafeWithdrawal() throws Exception {
@@ -622,7 +686,7 @@ public class BoundedDelegationIT {
             ttl.clear(); ttl.sendKeys("10");
             browser.findElement(By.cssSelector("button[data-testid='save']")).click();
             wait.until(d -> administrativeField(id, "maxTTLSeconds").equals("10"));
-            assertTrue(issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of())).getExp() <= org.keycloak.common.util.Time.currentTime() + 10);
+            assertTrue(issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of())).getExp() <= org.keycloak.common.util.Time.currentTimeSeconds() + 10);
             var screenshot = java.nio.file.Path.of("target", System.getProperty("bounded.keycloak.version"), "qualification", "console.png");
             java.nio.file.Files.createDirectories(screenshot.getParent());
             java.nio.file.Files.write(screenshot, ((org.openqa.selenium.TakesScreenshot) browser).getScreenshotAs(OutputType.BYTES));
@@ -682,52 +746,35 @@ public class BoundedDelegationIT {
         String actor = rpt("actor", "read"), subject = rpt("subject", "read");
         denied(exchange("actor", subject, actor, Map.of()));
         Map<String, Object> registration = taskRegistration(actor, subject, 30);
-        denied(request("POST", taskURL() + "/contexts", null, taskBearer("actor"), registration));
-        Result created = request("POST", taskURL() + "/contexts", null, taskBearer("task-authority"), registration);
-        assertEquals(201, created.status());
+        Result created = registerTaskOnlyAsIssuer(registration);
         String reference = created.body().path("reference").asText(), approval = created.body().path("approval").asText();
-        assertTrue(reference.matches("[0-9a-f]{64}") && approval.matches("[0-9a-f]{64}"));
-        assertFalse(reference.equals(approval));
+        assertOpaqueHandles(reference, approval);
         denied(exchange("actor", subject, rpt("actor", "read"), Map.of("task_context", approval)));
         AccessToken output = issued(exchange("actor", subject, actor, Map.of("task_context", approval)));
-        assertEquals(Set.of("invoice-api"), Set.of(output.getAudience()));
-        assertTrue(output.getExp() <= created.body().path("expiresAt").asLong());
-        assertEquals(reference, ((Map<?, ?>) output.getOtherClaims().get(TaskContext.CLAIM)).get("reference"));
+        assertTaskOutput(output, reference, created.body().path("expiresAt").asLong());
         denied(exchange("actor", subject, actor, Map.of("task_context", approval)));
         Map<String, Object> check = taskCheck(reference, output);
-        assertTrue(request("POST", taskURL() + "/check", null, taskBearer("invoice-api"), check).body().path("active").asBoolean());
-        var changed = new HashMap<>(check); changed.put("parametersHash", "b".repeat(64));
-        denied(request("POST", taskURL() + "/check", null, taskBearer("invoice-api"), changed));
-        changed = new HashMap<>(check); changed.put("scope", "write");
-        denied(request("POST", taskURL() + "/check", null, taskBearer("invoice-api"), changed));
-        denied(request("POST", taskURL() + "/check", null, taskBearer("subject"), check));
-        denied(request("DELETE", taskURL() + "/contexts/" + reference, null, taskBearer("actor"), null));
-        assertEquals(200, request("DELETE", taskURL() + "/contexts/" + reference, null, taskBearer("task-authority"), null).status());
-        denied(request("POST", taskURL() + "/check", null, taskBearer("invoice-api"), check));
+        assertTaskCheckBindsExactUse(check);
+        cancelTask(reference, check);
         denied(exchange("actor", subject, actor, Map.of("task_context", approval)));
         // Existing byte-compatible software grants are still usable with the option enabled elsewhere.
         save(document);
-        issued(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of()));
+        directExchange();
     }
 
     @Test void taskApprovalCannotSurvivePolicyWithdrawalExpiryOrClaimStripping() throws Exception {
         enableTasks();
         String actor = rpt("actor", "read"), subject = rpt("subject", "read");
-        Result registered = request("POST", taskURL() + "/contexts", null, taskBearer("task-authority"), taskRegistration(actor, subject, 30));
-        assertEquals(201, registered.status());
+        Result registered = registerTask(taskRegistration(actor, subject, 30));
         Result issued = exchange("actor", subject, actor, Map.of("task_context", registered.body().path("approval").asText()));
         AccessToken output = issued(issued);
         var check = taskCheck(registered.body().path("reference").asText(), output);
         // A task-bearing output cannot become an unconstrained input in another profile.
         save(document);
         denied(exchange("subject", rawIssued(issued), rpt("subject", "read"), Map.of()));
-        denied(request("POST", taskURL() + "/check", null, taskBearer("invoice-api"), check));
+        denied(taskCheckRequest(check));
         enableTaskDocument();
-        actor = rpt("actor", "read"); subject = rpt("subject", "read");
-        registered = request("POST", taskURL() + "/contexts", null, taskBearer("task-authority"), taskRegistration(actor, subject, 1));
-        assertEquals(201, registered.status());
-        Thread.sleep(2100);
-        denied(exchange("actor", subject, actor, Map.of("task_context", registered.body().path("approval").asText())));
+        assertExpiredApprovalCannotIssue();
         var realmState = admin.realm(realm).toRepresentation();
         var attributes = new HashMap<>(realmState.getAttributes()); attributes.remove(TaskContext.PROFILE_ATTRIBUTE);
         realmState.setAttributes(attributes); admin.realm(realm).update(realmState);
@@ -735,8 +782,56 @@ public class BoundedDelegationIT {
         denied(exchange("actor", rpt("subject", "read"), rpt("actor", "read"), Map.of("task_context", "a".repeat(64))));
     }
 
+    private Result registerTask(Map<String, Object> registration) throws Exception {
+        Result created = request("POST", taskURL() + "/contexts", null, serviceBearer("task-authority"), registration);
+        assertEquals(201, created.status());
+        return created;
+    }
+    private Result registerTaskOnlyAsIssuer(Map<String, Object> registration) throws Exception {
+        denied(request("POST", taskURL() + "/contexts", null, serviceBearer("actor"), registration));
+        return registerTask(registration);
+    }
+    private Result taskCheckRequest(Map<String, Object> check) throws Exception {
+        return request("POST", taskURL() + "/check", null, serviceBearer("invoice-api"), check);
+    }
+    private static void assertOpaqueHandles(String reference, String approval) {
+        assertTrue(reference.matches("[0-9a-f]{64}") && approval.matches("[0-9a-f]{64}"));
+        assertNotEquals(reference, approval);
+    }
+    private static void assertTaskOutput(AccessToken output, String reference, long expiresAt) {
+        assertEquals(Set.of("invoice-api"), Set.of(output.getAudience()));
+        assertTrue(output.getExp() <= expiresAt);
+        assertEquals(reference, ((Map<?, ?>) output.getOtherClaims().get(TaskContext.CLAIM)).get("reference"));
+    }
+    /** Only the recipient may check, and only for the exact parameters and scope that were approved. */
+    private void assertTaskCheckBindsExactUse(Map<String, Object> check) throws Exception {
+        assertTrue(taskCheckRequest(check).body().path("active").asBoolean());
+        var changed = new HashMap<>(check); changed.put("parametersHash", "b".repeat(64));
+        denied(taskCheckRequest(changed));
+        changed = new HashMap<>(check); changed.put("scope", "write");
+        denied(taskCheckRequest(changed));
+        denied(request("POST", taskURL() + "/check", null, serviceBearer("subject"), check));
+    }
+    /** Only the issuer may cancel, and cancellation ends online checks. */
+    private void cancelTask(String reference, Map<String, Object> check) throws Exception {
+        denied(request("DELETE", taskURL() + "/contexts/" + reference, null, serviceBearer("actor"), null));
+        assertEquals(200, request("DELETE", taskURL() + "/contexts/" + reference, null, serviceBearer("task-authority"), null).status());
+        denied(taskCheckRequest(check));
+    }
+    private void assertExpiredApprovalCannotIssue() throws Exception {
+        String actor = rpt("actor", "read"), subject = rpt("subject", "read");
+        Result registered = registerTask(taskRegistration(actor, subject, 1));
+        awaitClockPast(registered.body().path("expiresAt").asLong());
+        denied(exchange("actor", subject, actor, Map.of("task_context", registered.body().path("approval").asText())));
+    }
+
+    /** Keycloak enforces expiry against the real clock, so expiry cases wait for it instead of mocking time. */
+    private static void awaitClockPast(long epochSecond) {
+        new FluentWait<>(epochSecond).withTimeout(Duration.ofSeconds(30)).pollingEvery(Duration.ofMillis(200))
+                .until(limit -> org.keycloak.common.util.Time.currentTimeSeconds() > limit);
+    }
     private String taskURL() { return issuer + "/bounded-delegation/task-context"; }
-    private String taskBearer(String client) throws Exception { return rawIssued(token(client, Map.of("grant_type", "client_credentials"))); }
+    private String serviceBearer(String client) throws Exception { return rawIssued(token(client, Map.of("grant_type", "client_credentials"))); }
     private Map<String, Object> taskRegistration(String actor, String subject, int ttl) throws Exception {
         AccessToken a = verified(actor), s = verified(subject);
         return Map.of("audience", api, "grant", "actor-subject", "actorJti", a.getId(), "subjectJti", s.getId(),
@@ -812,12 +907,12 @@ public class BoundedDelegationIT {
     private GrantDocument.Condition condition(String name) { return new GrantDocument.Condition("client", clients.get(name), OWNER_ATTRIBUTE, name); }
     private void save(GrantDocument value) throws Exception { attributes("invoice-api", Map.of(GrantDocument.ATTRIBUTE, JSON.writeValueAsString(value))); }
     private void attributes(String name, Map<String, String> changes) {
-        var resource = admin.realm(realm).clients().get(clients.get(name));
-        var current = resource.toRepresentation();
+        var client = admin.realm(realm).clients().get(clients.get(name));
+        var current = client.toRepresentation();
         Map<String, String> attrs = new HashMap<>(current.getAttributes());
         attrs.putAll(changes);
         current.setAttributes(attrs);
-        resource.update(current);
+        client.update(current);
     }
 
     private Result token(String client, Map<String, String> values) throws Exception {
@@ -857,7 +952,8 @@ public class BoundedDelegationIT {
         assertEquals("RS256", jws.getHeader().getAlgorithm().name());
         JSONWebKeySet jwks = JSON.treeToValue(request("GET", issuer + "/protocol/openid-connect/certs", null, null, null).body(), JSONWebKeySet.class);
         var key = Arrays.stream(jwks.getKeys()).filter(k -> k.getKeyId().equals(jws.getHeader().getKeyId())).findFirst().orElseThrow();
-        return TokenVerifier.create(raw, AccessToken.class).withDefaultChecks().realmUrl(issuer)
+        return TokenVerifier.create(raw, AccessToken.class).withChecks(new TokenVerifier.RealmUrlCheck(issuer), TokenVerifier.IS_ACTIVE,
+                        new TokenVerifier.TokenTypeCheck(List.of(TokenUtil.TOKEN_TYPE_BEARER)))
                 .publicKey(JWKParser.create(key).toPublicKey()).verify().getToken();
     }
     private Result admin(String method, String path, Object body) throws Exception {

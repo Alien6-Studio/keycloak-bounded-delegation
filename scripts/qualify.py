@@ -17,6 +17,15 @@ def identity():
     return revision, dirty
 
 
+def case_name(case):
+    if any(case.find(k) is not None for k in ("failure", "error", "skipped")):
+        raise ValueError("Failed or skipped required test")
+    name = case.get("classname", "") + "/" + case.get("name", "")
+    if not name.startswith("io.alien6.keycloak.delegation.") or not case.get("name"):
+        raise ValueError("Unexpected test identity")
+    return name
+
+
 def outcomes(directory):
     cases = []
     for path in sorted(directory.glob("TEST-*.xml")):
@@ -28,16 +37,23 @@ def outcomes(directory):
         suite = ET.fromstring(data)
         if suite.tag != "testsuite" or any(int(suite.get(k, "0")) for k in ("failures", "errors", "skipped")):
             raise ValueError("All required tests must pass without skips")
-        for case in suite.findall("testcase"):
-            if any(case.find(k) is not None for k in ("failure", "error", "skipped")):
-                raise ValueError("Failed or skipped required test")
-            name = case.get("classname", "") + "/" + case.get("name", "")
-            if not name.startswith("io.alien6.keycloak.delegation.") or not case.get("name"):
-                raise ValueError("Unexpected test identity")
-            cases.append(name)
+        cases.extend(case_name(case) for case in suite.findall("testcase"))
     if not cases or len(cases) != len(set(cases)):
         raise ValueError("Missing or duplicate test inventory")
     return sorted(cases)
+
+
+def verify_inventory(unit, native, contract, source):
+    expected = [contract["test_class"] + "/" + name for name in contract["tests"]]
+    if len(unit) < contract["minimum_unit_tests"] or native != expected or identity() != source:
+        raise ValueError("Test inventory drift or source changed during qualification")
+
+
+def provider_jar(target, version):
+    jar = target / ("bounded-delegation-keycloak-" + version + ".jar")
+    if not jar.is_file() or not 0 < jar.stat().st_size <= 5 * 1024 * 1024:
+        raise ValueError("Missing or oversized provider JAR")
+    return jar
 
 
 def main():
@@ -64,12 +80,8 @@ def main():
         return result.returncode
     unit = outcomes(target / "surefire-reports")
     native = outcomes(target / "failsafe-reports")
-    expected = [contract["native"]["test_class"] + "/" + name for name in contract["native"]["tests"]]
-    if len(unit) < contract["native"]["minimum_unit_tests"] or native != expected or identity() != source:
-        raise ValueError("Test inventory drift or source changed during qualification")
-    jar = target / ("bounded-delegation-keycloak-" + args.keycloak_version + ".jar")
-    if not jar.is_file() or not 0 < jar.stat().st_size <= 5 * 1024 * 1024:
-        raise ValueError("Missing or oversized provider JAR")
+    verify_inventory(unit, native, contract["native"], source)
+    jar = provider_jar(target, args.keycloak_version)
     report.parent.mkdir(exist_ok=True)
     report.write_text(json.dumps({"schema": 1, "complete": True, "revision": source[0], "worktree_dirty": source[1],
         "keycloak": args.keycloak_version, "contract": contract["contract"], "java_release": contract["java"],

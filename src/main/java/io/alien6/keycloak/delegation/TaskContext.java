@@ -32,6 +32,8 @@ final class TaskContext {
     static final String ISSUER_ATTRIBUTE = "oauth.bounded-delegation.task.issuer";
     static final String ENDPOINT_AUDIENCE = "bounded-delegation-task-context";
     static final String CLAIM = "urn:alien6:bounded-delegation:task";
+    private static final String VALUE = "value";
+    private static final String CONTEXT = "context";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper JSON = JsonMapper.builder(JsonFactory.builder()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
@@ -56,6 +58,8 @@ final class TaskContext {
     record Created(String reference, String approval, long expiresAt) {}
     record Check(String reference, String tokenId, String parametersHash, String resource, String scope) {}
     record Issued(String context, Authority authority, long expiresAt) {}
+    record Admission(GrantDocument document, String configuration, GrantDocument.Grant grant, AccessToken actor,
+                     AccessToken subject, Authority requested, String approval) {}
 
     private TaskContext() {}
 
@@ -107,7 +111,8 @@ final class TaskContext {
         var grants = document.grants().stream().filter(grant -> grant.name().equals(request.grant())).toList();
         if (grants.size() != 1) throw new Bounds.Rejected("task_grant_unavailable");
         GrantDocument.Grant grant = grants.getFirst();
-        ClientModel actor = software(session, realm, grant.actor()), subject = software(session, realm, grant.subject());
+        ClientModel actor = software(session, realm, grant.actor());
+        ClientModel subject = software(session, realm, grant.subject());
         if (issuerId.equals(actor.getId()) || issuerId.equals(subject.getId()) || issuerId.equals(audience.getId())
                 || !session.users().getServiceAccount(actor).getId().equals(request.actorSubject())
                 || !session.users().getServiceAccount(subject).getId().equals(request.subjectSubject())
@@ -115,17 +120,18 @@ final class TaskContext {
             throw new Bounds.Rejected("task_binding_invalid");
         }
         long expires = now + Math.min(request.ttlSeconds(), grant.maxTTLSeconds());
-        String reference = reference(), approval = reference();
+        String reference = reference();
+        String approval = reference();
         Stored context = new Stored(reference, issuer(session, realm), request, grant.actor(), grant.subject(), document.audience(), ChainState.hash(configuration), expires);
-        put(session, realm, "context", reference, expires - now, Map.of("value", json(context)));
-        put(session, realm, "approval", approval, Math.min(30, expires - now), Map.of("context", reference));
+        put(session, realm, CONTEXT, reference, expires - now, Map.of(VALUE, json(context)));
+        put(session, realm, "approval", approval, Math.min(30, expires - now), Map.of(CONTEXT, reference));
         return new Created(reference, approval, expires);
     }
     static Stored current(KeycloakSession session, RealmModel realm, String reference, long now) {
         issuer(session, realm);
-        Map<String, String> record = session.singleUseObjects().get(key(realm, "context", reference));
-        if (record == null || record.get("value") == null) throw new Bounds.Rejected("task_unavailable");
-        Stored stored = parse(record.get("value"), Stored.class);
+        Map<String, String> entry = session.singleUseObjects().get(key(realm, CONTEXT, reference));
+        if (entry == null || entry.get(VALUE) == null) throw new Bounds.Rejected("task_unavailable");
+        Stored stored = parse(entry.get(VALUE), Stored.class);
         if (stored.expiresAt() <= now || !stored.issuer().equals(issuer(session, realm))
                 || session.singleUseObjects().contains(key(realm, "cancelled", reference))) throw new Bounds.Rejected("task_inactive");
         ClientModel audience = stored.audience().resolve(session, realm);
@@ -135,22 +141,26 @@ final class TaskContext {
                 || !"Committed".equals(GrantDocument.parse(configuration).phase())) throw new Bounds.Rejected("task_policy_stale");
         return stored;
     }
-    static Stored admit(KeycloakSession session, RealmModel realm, GrantDocument document, String configuration,
-                        GrantDocument.Grant grant, AccessToken actor, AccessToken subject, Authority requested, String approval, long now) {
+    static Stored admit(KeycloakSession session, RealmModel realm, Admission admission, long now) {
+        GrantDocument document = admission.document();
+        GrantDocument.Grant grant = admission.grant();
+        AccessToken actor = admission.actor();
+        AccessToken subject = admission.subject();
+        String approval = admission.approval();
         if (document.version() == 1) {
             if (approval != null) throw new Bounds.Rejected("task_profile_required");
             return null;
         }
         Map<String, String> approved = session.singleUseObjects().get(key(realm, "approval", approval));
         if (approved == null) throw new Bounds.Rejected("task_approval_required");
-        Stored stored = current(session, realm, approved.get("context"), now);
+        Stored stored = current(session, realm, approved.get(CONTEXT), now);
         Registration request = stored.request();
-        if (!stored.policy().equals(ChainState.hash(configuration)) || !request.grant().equals(grant.name())
+        if (!stored.policy().equals(ChainState.hash(admission.configuration())) || !request.grant().equals(grant.name())
                 || !stored.actor().equals(grant.actor()) || !stored.subject().equals(grant.subject())
                 || !stored.audience().equals(document.audience()) || !request.actorJti().equals(actor.getId())
                 || !request.subjectJti().equals(subject.getId()) || !request.actorSubject().equals(actor.getSubject())
                 || !request.subjectSubject().equals(subject.getSubject())
-                || !new Authority(Set.of(), Set.of(), Map.of(), request.permissions()).contains(requested)) {
+                || !new Authority(Set.of(), Set.of(), Map.of(), request.permissions()).contains(admission.requested())) {
             throw new Bounds.Rejected("task_binding_invalid");
         }
         if (!NativeState.claim(session, key(realm, "approval-used", approval), stored.expiresAt() - now)) {
@@ -163,7 +173,7 @@ final class TaskContext {
         current(session, realm, stored.reference(), now);
         output.setOtherClaims(CLAIM, Map.of("version", 1, "reference", stored.reference(), "parametersHash", stored.request().parametersHash(), "policyRevision", stored.policy()));
         put(session, realm, "issued", output.getId(), output.getExp() - now,
-                Map.of("value", json(new Issued(stored.reference(), NativeAuthority.fromToken(output), output.getExp()))));
+                Map.of(VALUE, json(new Issued(stored.reference(), NativeAuthority.fromToken(output), output.getExp()))));
     }
     static void cancel(KeycloakSession session, RealmModel realm, String requester, String reference, long now) {
         Stored stored = current(session, realm, reference, now);
@@ -179,8 +189,8 @@ final class TaskContext {
             throw new Bounds.Rejected("task_recipient_invalid");
         }
         Map<String, String> issued = session.singleUseObjects().get(key(realm, "issued", request.tokenId()));
-        if (issued == null || issued.get("value") == null) throw new Bounds.Rejected("task_token_invalid");
-        Issued output = parse(issued.get("value"), Issued.class);
+        if (issued == null || issued.get(VALUE) == null) throw new Bounds.Rejected("task_token_invalid");
+        Issued output = parse(issued.get(VALUE), Issued.class);
         if (!stored.reference().equals(output.context()) || output.expiresAt() <= now) throw new Bounds.Rejected("task_token_invalid");
         ClientModel target = stored.audience().resolve(session, realm);
         GrantDocument document = GrantDocument.parse(AdministrativeGrants.configuration(session, realm, target));

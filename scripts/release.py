@@ -12,7 +12,13 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"[0-9a-f]{40}")
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?")
+NUMBER = r"(?:0|[1-9]\d*)"
+PRERELEASE = r"(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?"
+VERSION = re.compile(NUMBER + r"\." + NUMBER + r"\." + NUMBER + PRERELEASE, re.ASCII)
+COMPATIBILITY = "compatibility.json"
+SOURCES_JAR = "-sources.jar"
+JAVADOC_JAR = "-javadoc.jar"
+JSON_SUFFIX = ".json"
 
 
 def require(condition, message):
@@ -31,17 +37,17 @@ def digest(path):
 
 
 def pom_version():
-    return ET.parse(ROOT / "pom.xml").getroot().findtext("{http://maven.apache.org/POM/4.0.0}version")
+    return ET.parse(ROOT / "pom.xml").getroot().findtext("{*}version")
 
 
 def release_version(version, contract=None, root=None):
     require(isinstance(version, str) and VERSION.fullmatch(version) is not None
             and "SNAPSHOT" not in version.upper(), "Invalid release version")
     if "-" not in version:
-        contract = document(ROOT / "compatibility.json") if contract is None else contract
+        contract = document(ROOT / COMPATIBILITY) if contract is None else contract
         policy = contract.get("release", {})
         require(policy.get("stable_version") == version
-                and policy.get("support_policy") == "docs/support-policy.md"
+                and policy.get("support_policy") == "SECURITY.md"
                 and ((ROOT if root is None else root) / policy["support_policy"]).is_file(), "Stable version requires its reviewed support policy")
     return {"version": version, "prerelease": "-" in version}
 
@@ -97,7 +103,7 @@ def validate_jar(path, version, compiled=None, sdk=None):
         require(len(pairs) == 2 and all(len(pair) == 2 for pair in pairs), "Packaged extension metadata mismatch")
         metadata = dict(pairs)
         require(set(metadata) == {"version", "keycloakVersion"} and metadata["version"] == version
-                and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", metadata["keycloakVersion"])
+                and re.fullmatch(r"\d+\.\d+\.\d+", metadata["keycloakVersion"], re.ASCII)
                 and (sdk is None or metadata["keycloakVersion"] == sdk), "Packaged extension version or SDK mismatch")
         classes = [name for name in names if name.endswith(".class")]
         require(classes and all(name.startswith("io/alien6/keycloak/delegation/") for name in classes), "Unexpected shaded runtime/test dependency")
@@ -144,7 +150,7 @@ def validate_lifecycle(proof, sdk, revision, jar_sha256, contract, baseline, ima
 
 
 def package(sdk, output, dry_run=False):
-    contract = document(ROOT / "compatibility.json")
+    contract = document(ROOT / COMPATIBILITY)
     require(sdk in contract["keycloak"], "Unqualified SDK")
     version = pom_version()
     require(VERSION.fullmatch(version) is not None, "Invalid project version")
@@ -175,8 +181,8 @@ def package(sdk, output, dry_run=False):
     require(any(item.get("group") == "org.keycloak" and item.get("name") == "keycloak-services" and item.get("version") == sdk
                 for item in sbom.get("components", [])), "SBOM must inventory the matching provided Keycloak SDK")
     assets = {"bounded-delegation-" + version + "-keycloak-" + sdk + suffix: source for suffix, source in (
-        (".jar", binary), ("-sources.jar", target / (stem + "-sources.jar")),
-        ("-javadoc.jar", target / (stem + "-javadoc.jar")), ("-sbom.json", target / "sbom.json"),
+        (".jar", binary), (SOURCES_JAR, target / (stem + SOURCES_JAR)),
+        (JAVADOC_JAR, target / (stem + JAVADOC_JAR)), ("-sbom.json", target / "sbom.json"),
         ("-qualification.json", target / "qualification/results.json"),
         ("-cluster-qualification.json", target / "qualification/cluster.json"),
         ("-lifecycle-qualification.json", target / "qualification/lifecycle.json"))}
@@ -189,13 +195,13 @@ def package(sdk, output, dry_run=False):
         files[name] = value
     manifest = {"schema": 1, "version": version, "revision": revision, "keycloak": sdk,
                 "releasable": not dry_run, "worktree_dirty": dirty or report.get("worktree_dirty") is not False, "files": files}
-    (output / ("release-" + sdk + ".json")).write_text(json.dumps(manifest, indent=2) + "\n")
+    (output / ("release-" + sdk + JSON_SUFFIX)).write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
 
 def assemble(incoming, output, dry_run=False):
-    contract = document(ROOT / "compatibility.json")
-    expected = {"release-" + sdk + ".json" for sdk in contract["keycloak"]}
+    contract = document(ROOT / COMPATIBILITY)
+    expected = {"release-" + sdk + JSON_SUFFIX for sdk in contract["keycloak"]}
     require({p.name for p in incoming.glob("release-*.json")} == expected, "Release SDK matrix is incomplete or contains foreign cells")
     version = pom_version()
     if not dry_run:
@@ -204,11 +210,11 @@ def assemble(incoming, output, dry_run=False):
     require(not output.exists() or not any(output.iterdir()), "Use an empty bundle directory")
     accepted = set(expected)
     for sdk in contract["keycloak"]:
-        record = document(incoming / ("release-" + sdk + ".json"))
+        record = document(incoming / ("release-" + sdk + JSON_SUFFIX))
         require(record.get("schema") == 1 and record.get("version") == version and record.get("revision") == revision
                 and record.get("keycloak") == sdk and (dry_run or record.get("releasable") is True and record.get("worktree_dirty") is False), "Foreign or non-releasable SDK cell")
         names = {"bounded-delegation-" + version + "-keycloak-" + sdk + suffix
-                 for suffix in (".jar", "-sources.jar", "-javadoc.jar", "-sbom.json", "-qualification.json", "-cluster-qualification.json", "-lifecycle-qualification.json")}
+                 for suffix in (".jar", SOURCES_JAR, JAVADOC_JAR, "-sbom.json", "-qualification.json", "-cluster-qualification.json", "-lifecycle-qualification.json")}
         require(isinstance(record.get("files"), dict) and set(record["files"]) == names, "Unexpected release asset inventory")
         for name, value in record["files"].items():
             require(re.fullmatch(r"[0-9a-f]{64}", value) is not None and digest(incoming / name) == value, "Release asset checksum mismatch")

@@ -11,6 +11,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import org.keycloak.Config;
+import org.keycloak.component.ComponentModel;
 import org.keycloak.component.ComponentValidationException;
 import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.KeycloakSessionFactory;
@@ -27,9 +28,9 @@ public final class AdministrationResource implements AdminRealmResourceProvider,
     @Override public Object getResource(KeycloakSession session, RealmModel realm, AdminPermissionEvaluator auth, AdminEventBuilder events) {
         return new State(session, realm, auth);
     }
-    @Override public void init(Config.Scope config) {}
-    @Override public void postInit(KeycloakSessionFactory factory) {}
-    @Override public void close() {}
+    @Override public void init(Config.Scope config) { /* No server configuration to read. */ }
+    @Override public void postInit(KeycloakSessionFactory factory) { /* No post-initialization work. */ }
+    @Override public void close() { /* Holds no resources. */ }
 
     public static final class State {
         private final KeycloakSession session;
@@ -42,20 +43,7 @@ public final class AdministrationResource implements AdminRealmResourceProvider,
             auth.realm().requireViewRealm();
             List<Map<String, Object>> grants = new ArrayList<>();
             for (var model : AdministrativeGrants.components(realm)) {
-                String state = "disabled";
-                if ("true".equals(model.get("enabled"))) {
-                    try {
-                        var audience = session.clients().getClientById(realm, model.get("audienceId"));
-                        if (audience != null && audience.getAttribute(GrantDocument.ATTRIBUTE) == null) {
-                            AdministrativeGrants.prepare(session, realm, new org.keycloak.component.ComponentModel(model));
-                        }
-                        String value = AdministrativeGrants.configuration(session, realm, audience);
-                        var document = GrantDocument.parse(value);
-                        document.audience().resolve(session, realm);
-                        document.grants().forEach(g -> { g.actor().resolve(session, realm); g.subject().resolve(session, realm); });
-                        state = audience.getAttribute(GrantDocument.ATTRIBUTE) == null ? "configured" : "external_writer_conflict";
-                    } catch (Bounds.Rejected | ComponentValidationException ex) { state = "invalid_configuration"; }
-                }
+                String state = "true".equals(model.get("enabled")) ? state(model) : "disabled";
                 grants.add(Map.of("id", model.getId(), "name", model.get("name", ""), "state", state,
                         "actor", model.get("actor", ""), "subject", model.get("subject", ""), "audience", model.get("audience", "")));
             }
@@ -65,6 +53,20 @@ public final class AdministrationResource implements AdminRealmResourceProvider,
                     "grants", grants, "authorizationEvaluatedAtIssuance", true,
                     "offlineTokensRemainValidUntilExpiry", true, "actorGuardRetainedAfterWithdrawal", true))
                     .header("Cache-Control", "no-store").build();
+        }
+        /** Resolves an enabled console grant exactly as issuance would, without mutating it. */
+        private String state(ComponentModel model) {
+            try {
+                var audience = session.clients().getClientById(realm, model.get("audienceId"));
+                if (audience == null) throw new Bounds.Rejected("grant_unavailable");
+                if (audience.getAttribute(GrantDocument.ATTRIBUTE) == null) {
+                    AdministrativeGrants.prepare(session, realm, new ComponentModel(model));
+                }
+                var document = GrantDocument.parse(AdministrativeGrants.configuration(session, realm, audience));
+                document.audience().resolve(session, realm);
+                document.grants().forEach(g -> { g.actor().resolve(session, realm); g.subject().resolve(session, realm); });
+                return audience.getAttribute(GrantDocument.ATTRIBUTE) == null ? "configured" : "external_writer_conflict";
+            } catch (Bounds.Rejected | ComponentValidationException ex) { return "invalid_configuration"; }
         }
     }
 }

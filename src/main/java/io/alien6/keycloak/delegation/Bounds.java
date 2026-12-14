@@ -20,6 +20,9 @@ public final class Bounds {
         }
     }
 
+    /** Authority each party still holds natively at exchange time. */
+    public record Current(Authority actor, Authority subject) {}
+
     public record Decision(Authority authority, long expiresAt, int depth) {}
 
     public static final class Rejected extends RuntimeException {
@@ -29,16 +32,16 @@ public final class Bounds {
     }
 
     public static Decision evaluate(Input actor, Input subject, Grant grant, Authority requested,
-                                    Authority currentActor, Authority currentSubject, long now, long nativeExpiration) {
+                                    Current current, long now, long nativeExpiration) {
         if (now <= 0 || actor == null || subject == null || grant == null || requested == null
-                || currentActor == null || currentSubject == null) throw new IllegalArgumentException("policy_input");
+                || current == null || current.actor() == null || current.subject() == null) throw new IllegalArgumentException("policy_input");
         long expiresAt = Math.min(Math.min(actor.expiresAt, subject.expiresAt),
                 Math.min(Math.addExact(now, grant.maxTTLSeconds), nativeExpiration));
         if (expiresAt <= now) throw new Rejected("expired_input");
         int depth = Math.max(actor.depth, subject.depth) + 1;
         if (depth > grant.maxDepth) throw new Rejected("depth_exceeded");
         Authority allowed = actor.authority.intersect(subject.authority).intersect(grant.authority)
-                .intersect(currentActor).intersect(currentSubject);
+                .intersect(current.actor()).intersect(current.subject());
         if (!allowed.contains(requested)) throw new Rejected("authority_exceeded");
         return new Decision(requested, expiresAt, depth);
     }
