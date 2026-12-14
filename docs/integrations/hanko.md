@@ -28,9 +28,9 @@ extension rc.2, 0.1.0 and 0.1.1 with every existing software/task guard. Its win
 recorded separately under `integrations.hanko.keycloak`. Unsupported consumer
 SDKs are rejected before build or Docker access.
 
-**Hanko operator 1.2.4 accepts extension 0.1.1**; earlier published operators
-accept rc.2 and 0.1.0 at most (operator 1.1.0: rc.2 only). Extension 0.1.2 needs
-an operator build that explicitly accepts it. Installing an extension does not
+**Hanko operator 1.2.5 accepts extension 0.1.2**; operator 1.2.4 accepts up to
+0.1.1 and earlier published operators rc.2 and 0.1.0 at most (operator 1.1.0:
+rc.2 only). Installing an extension does not
 upgrade an operator's compiled capability checks: upgrade the operator first, or
 keep an accepted extension version. Preserve the database, native identities and journals
 through a coordinated maintenance window; no mixed-version rolling upgrade is

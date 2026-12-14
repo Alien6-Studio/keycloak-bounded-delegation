@@ -26,8 +26,6 @@ Use JDK 21, Chrome for console tests, and the pinned Maven wrapper. Run SDK vari
 ./mvnw spotless:apply
 ./mvnw verify
 make integration-test KEYCLOAK_VERSION=26.7.5
-make integration-test KEYCLOAK_VERSION=26.8.0
-make integration-test KEYCLOAK_VERSION=26.8.1
 make integration-test KEYCLOAK_VERSION=26.8.2
 make release-dry-run KEYCLOAK_VERSION=26.8.2
 ```
