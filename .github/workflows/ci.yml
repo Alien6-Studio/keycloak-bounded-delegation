@@ -73,7 +73,7 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Bootstrap the Maven wrapper with retries
-        run: for attempt in 1 2 3; do MAVEN_USER_HOME="$PWD/.tools/maven-user" ./mvnw -B -v && exit 0; sleep 20; done; exit 1
+        run: for attempt in 1 2 3; do MVNW_VERBOSE=true MAVEN_USER_HOME="$PWD/.tools/maven-user" ./mvnw -B -v && exit 0; sleep 20; done; exit 1
       - name: Qualify native behavior and rehearse SDK release assets
         run: MAVEN_REPO_LOCAL="$HOME/.m2/repository" make release-dry-run KEYCLOAK_VERSION=${{ matrix.keycloak }}
       - name: Preserve the immutable SDK candidate
