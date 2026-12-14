@@ -238,7 +238,7 @@ def assemble(incoming, output, dry_run=False):
         "Offline JWT revocation is bounded by expiry. Withdraw grants and wait their maximum lifetime before removing enforcement.", "",
         "Verify SHA256SUMS and `gh attestation verify ASSET --repo Alien6-Studio/keycloak-bounded-delegation` before installation.",
         "Copy only the provider JAR matching your Keycloak SDK into providers/ and rebuild the server.", "",
-        "See installation, security and roadmap documents in the source archive for activation, limitations and rollback.", "",
+        "See README.md, SECURITY.md and docs/ in the source archive for activation, limitations and rollback.", "",
     ])
     (output / "RELEASE_NOTES.md").write_text(notes)
     archive = output / ("keycloak-bounded-delegation-" + version + "-source.tar.gz")

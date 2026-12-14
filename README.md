@@ -5,7 +5,7 @@
 [![Java 21](https://img.shields.io/badge/Java-21-007396)](CONTRIBUTING.md)
 [![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.0%20%7C%2026.8.1%20%7C%2026.8.2-4d4d4d)](compatibility.json)
 [![Contract: 0.x](https://img.shields.io/badge/contract-initial%20development-orange)](SECURITY.md#support-policy)
-[![Release 0.1.1](https://img.shields.io/badge/release-0.1.1-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.1)
+[![Release 0.1.2](https://img.shields.io/badge/release-0.1.2-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.2)
 
 Identity and bounded delegation for **agentic infrastructure**, built on
 Keycloak's software service accounts.
@@ -59,12 +59,12 @@ Use the JAR matching the exact Keycloak server version (**26.7.5**, **26.8.0**,
 **26.8.1** or **26.8.2**) with Java 21. For Keycloak 26.8.2:
 
 ```sh
-gh release download v0.1.1 --repo Alien6-Studio/keycloak-bounded-delegation \
-  --pattern bounded-delegation-0.1.1-keycloak-26.8.2.jar --pattern SHA256SUMS
+gh release download v0.1.2 --repo Alien6-Studio/keycloak-bounded-delegation \
+  --pattern bounded-delegation-0.1.2-keycloak-26.8.2.jar --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify bounded-delegation-0.1.1-keycloak-26.8.2.jar \
+gh attestation verify bounded-delegation-0.1.2-keycloak-26.8.2.jar \
   --repo Alien6-Studio/keycloak-bounded-delegation
-cp bounded-delegation-0.1.1-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
+cp bounded-delegation-0.1.2-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
 "$KEYCLOAK_HOME/bin/kc.sh" build --features=stateless,declarative-ui
 ```
 
@@ -75,8 +75,9 @@ Never install the sources or Javadoc JARs in `providers/`. To build from source:
 `./mvnw -Dkeycloak.version=26.8.2 verify` produces
 `target/26.8.2/bounded-delegation-keycloak-26.8.2.jar`.
 
-Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most; upgrade the
-operator first (see [Hanko integration](docs/integrations/hanko.md)).
+Hanko operators before 1.2.4 accept extension rc.2 and 0.1.0 at most, and 1.2.4
+accepts up to 0.1.1; upgrade the operator first (see
+[Hanko integration](docs/integrations/hanko.md)).
 
 ## Configure
 

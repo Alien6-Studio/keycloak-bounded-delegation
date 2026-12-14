@@ -3,7 +3,7 @@
   "contract": "bounded-delegation/software-v1",
   "state": "experimental",
   "release": {
-    "stable_version": "0.1.1",
+    "stable_version": "0.1.2",
     "support_policy": "SECURITY.md"
   },
   "java": 21,

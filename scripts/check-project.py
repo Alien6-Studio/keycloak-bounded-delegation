@@ -24,7 +24,7 @@ def check_window(contract):
 def check_sdk_defaults(root, contract, versions):
     pom = ET.parse(root / "pom.xml").getroot()
     policy = contract.get("release", {})
-    if policy != {"stable_version": "0.1.1", "support_policy": "SECURITY.md"}:
+    if policy != {"stable_version": "0.1.2", "support_policy": "SECURITY.md"}:
         raise ValueError("Stable release requires its exact reviewed support policy")
     default = pom.findtext("{*}properties/{*}keycloak.version")
     if default not in versions:

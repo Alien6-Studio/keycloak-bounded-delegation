@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- State the operator compatibility boundary correctly in generated release notes: Hanko operator 1.2.4 accepts extension 0.1.1 at most, and 0.1.2 needs an operator build that explicitly accepts it.
+- Pin the Hanko consumer harness to operator 1.2.4.
+- Consolidate the documentation: installation and administration move into the README, configuration and task authorization get dedicated pages, and superseded RFC, testing, release and upstream-proposal pages are removed.
+- Extend unit coverage of the provider, administration and task-context paths.
+- Update Maven to 3.10.3, Spotless to 3.12.0 and build-helper to 3.9.0. CI caches the Maven wrapper distribution and retries Central with backoff.
+- No change to the software-v1 wire contract, grant schema, administrative API or lifecycle baseline.
+
 ## 0.1.1
 
 - Qualify Keycloak 26.8.2 alongside 26.7.5, 26.8.0 and 26.8.1 and make it the default SDK; pin its official image digest for the two-node lab.
