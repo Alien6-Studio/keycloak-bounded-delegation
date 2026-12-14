@@ -72,15 +72,27 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Restore the Maven wrapper distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .tools/maven-user/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - name: Bootstrap the Maven wrapper from Central
         run: |
-          # Central mirrors can serve a stale 404 for a new release; keep the mirror that works for later steps.
-          for base in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+          # Central throttles (429) and some edges serve a stale 404 for a new release: alternate hosts with backoff,
+          # try the host recorded with a cached distribution first, and keep the working host for later steps.
+          wrapper="$PWD/.tools/maven-user/wrapper"
+          primary=https://repo.maven.apache.org/maven2 secondary=https://repo1.maven.org/maven2
+          if [ "$(cat "$wrapper/repourl" 2>/dev/null)" = "$secondary" ]; then primary=$secondary secondary=https://repo.maven.apache.org/maven2; fi
+          delay=20
+          for base in $primary $secondary $primary $secondary $primary $secondary; do
             if MVNW_REPOURL="$base" MVNW_VERBOSE=true MAVEN_USER_HOME="$PWD/.tools/maven-user" ./mvnw -B -v; then
+              echo "$base" > "$wrapper/repourl"
               echo "MVNW_REPOURL=$base" >> "$GITHUB_ENV"
               exit 0
             fi
-            sleep 15
+            sleep $delay
+            delay=$((delay * 2))
           done
           exit 1
       - name: Qualify native behavior and rehearse SDK release assets
