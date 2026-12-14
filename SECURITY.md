@@ -1,12 +1,27 @@
 # Security policy
 
-## Support and reporting
+## Support policy
 
-This independent private-SPI extension publishes qualified version `0.1.1`
-under its [support policy](docs/support-policy.md). The 0.x wire contract retains
-its initial-development marker.
-Only Keycloak versions listed in [compatibility.json](compatibility.json) are
-qualified. There is no long-term support branch or response-time SLA.
+Version `0.1.1` is the qualified release. Each JAR supports only its exact Keycloak
+SDK listed in [compatibility.json](compatibility.json), with Java 21. Every release
+JAR must pass, on the exact signed source, the native/console cases, two-node
+database-state cases and lifecycle invariants listed there, plus class-byte, SBOM,
+checksum and provenance checks. There is no LTS branch or response-time SLA.
+
+Qualified scope: explicit realm activation, distinct confidential service-account
+clients, native Authorization Services permission intersection, bounded audience,
+lifetime and depth, replay refusal, console/Admin API administration, optional
+task authorization, the two-node shared-PostgreSQL `stateless` topology and
+coordinated 0.1.0-to-0.1.1 replacement, rollback and guarded removal.
+
+The 0.x administrative contract is still in initial development and its discovery
+marker `experimental: true` stays part of the wire contract. Breaking changes need
+a new contract version and migration notes. Human delegation, cache-only state,
+mixed-version rolling upgrades, other topologies and sustained production load are
+outside qualification. Hanko operators before 1.2.4 accept extension rc.2 and
+0.1.0 at most.
+
+## Reporting
 
 Report vulnerabilities through the [private reporting form](https://github.com/Alien6-Studio/keycloak-bounded-delegation/security/advisories/new).
 If unavailable, contact [contact@alien6.com](mailto:contact@alien6.com) to request
@@ -19,9 +34,10 @@ credentials, raw tokens, private keys and customer data.
 The software-only profile requires explicit realm activation and administrator
 configuration. It does not qualify human consent or impersonation. Offline JWTs
 remain valid until their bounded expiry; instant resource-side revocation is not
-claimed. Shared-cache failover, release qualification and operational gaps are tracked in
-the [project roadmap](docs/roadmap.md). Consumer deployment tests remain with consumers.
-See [README.md](README.md) for deployment and withdrawal requirements.
+claimed. Remaining gaps are tracked in the [roadmap](docs/roadmap.md). Consumer
+deployment tests remain with consumers. See the
+[configuration reference](docs/configuration.md#withdrawal-upgrade-and-removal)
+for safe withdrawal.
 
 ## Administration
 
@@ -31,7 +47,7 @@ administrative events to audit changes. The authenticated diagnostics endpoint
 exposes structural state, never tokens or credentials; the public discovery
 endpoint retains its limited seven-field contract. External-writer documents are
 not overwritten or silently merged. Actor protection remains after withdrawal.
-See [administration](docs/administration.md) for writer ownership, same-entry
+See the [configuration reference](docs/configuration.md) for writer ownership, same-entry
 concurrency and the administrator's expiry confirmation before disabling enforcement.
 
 ## Repository protections
@@ -56,7 +72,7 @@ protection, dependency alerts and private vulnerability reporting are enabled.
 The release workflow can create a draft release only after verified-tag and
 complete SDK qualification gates. Stable publication requires the exact reviewed version/support policy and the
 complete native, two-node database-state and pinned-0.1.0-baseline lifecycle evidence. It never creates tags or deploys to Maven Central; see
-[the release policy](docs/releases.md).
+[CONTRIBUTING.md](CONTRIBUTING.md#releases).
 
 The draft release publisher uses the [reviewed `release` environment](.github/release-environment.json), restricted to workflow
 runs from main. It rechecks GitHub-Verified source/tag identity and artifact hashes

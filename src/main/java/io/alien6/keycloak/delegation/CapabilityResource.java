@@ -31,7 +31,7 @@ public final class CapabilityResource implements RealmResourceProvider, RealmRes
     public TaskContextResource taskContext() { return new TaskContextResource(session); }
     @Override public RealmResourceProvider create(KeycloakSession session) { return new CapabilityResource(session); }
     @Override public String getId() { return "bounded-delegation"; }
-    @Override public void init(org.keycloak.Config.Scope config) {}
-    @Override public void postInit(KeycloakSessionFactory factory) {}
-    @Override public void close() {}
+    @Override public void init(org.keycloak.Config.Scope config) { /* No server configuration to read. */ }
+    @Override public void postInit(KeycloakSessionFactory factory) { /* No post-initialization work. */ }
+    @Override public void close() { /* Holds no resources. */ }
 }

@@ -39,7 +39,7 @@ public final class DelegationPage implements UiPageProvider, UiPageProviderFacto
     @Override public void validateConfiguration(KeycloakSession session, RealmModel realm, ComponentModel model) { AdministrativeGrants.prepare(session, realm, model); }
     @Override public void onCreate(KeycloakSession session, RealmModel realm, ComponentModel model) { AdministrativeGrants.protectActor(session, realm, model); }
     @Override public void onUpdate(KeycloakSession session, RealmModel realm, ComponentModel oldModel, ComponentModel model) { AdministrativeGrants.protectActor(session, realm, model); }
-    @Override public void init(Config.Scope config) {}
-    @Override public void postInit(KeycloakSessionFactory factory) {}
-    @Override public void close() {}
+    @Override public void init(Config.Scope config) { /* No server configuration to read. */ }
+    @Override public void postInit(KeycloakSessionFactory factory) { /* No post-initialization work. */ }
+    @Override public void close() { /* Holds no resources. */ }
 }

@@ -24,7 +24,8 @@ class GrantDocumentTest {
         assertEquals(1, document.version());
         assertEquals("Committed", document.phase());
         assertEquals(30, document.grants().getFirst().maxTTLSeconds());
-        assertThrows(UnsupportedOperationException.class, () -> document.grants().clear());
+        var grants = document.grants();
+        assertThrows(UnsupportedOperationException.class, grants::clear);
     }
 
     @Test void refusesAmbiguousJsonAndCoercions() {

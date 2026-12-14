@@ -21,7 +21,7 @@ final class SoftwareProfile {
             Properties properties = new Properties();
             properties.load(stream);
             String value = properties.getProperty(name);
-            if (value == null || !value.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-.][A-Za-z0-9.-]+)?")) {
+            if (value == null || !value.matches("\\d+\\.\\d+\\.\\d+(?:[-.][A-Za-z0-9.-]+)?")) {
                 throw new IllegalStateException("Invalid extension version metadata");
             }
             return value;

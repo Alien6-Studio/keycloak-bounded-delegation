@@ -23,8 +23,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
 
@@ -33,9 +37,11 @@ import org.keycloak.jose.jwk.JSONWebKeySet;
 import org.keycloak.jose.jwk.JWKParser;
 import org.keycloak.jose.jws.JWSInput;
 import org.keycloak.representations.AccessToken;
+import org.keycloak.util.TokenUtil;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.TextNode;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -46,7 +52,9 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /** Real two-JVM HTTP/DB/cache tests. The Python lab owns all disposable resources. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -55,6 +63,7 @@ class ClusteredDelegationIT {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ACCESS = "urn:ietf:params:oauth:token-type:access_token";
     private static final String OWNER = "bounded.cluster.identity";
+    private static final String TASK_PATH = "/realms/%s/bounded-delegation/task-context";
     private final Map<String, String> clients = new HashMap<>();
     private final Map<String, String> users = new HashMap<>();
     private final Map<String, Object> measurements = new LinkedHashMap<>();
@@ -137,7 +146,7 @@ class ClusteredDelegationIT {
         List<Attempt> results = parallel(32, index -> exchange(index % 2, "actor", subject, actor));
         assertEquals(1, successes(results));
         denied(exchange(0, "actor", subject, actor)); denied(exchange(1, "actor", subject, actor));
-        record("replay32", results); check("cross_node_atomic_replay", true);
+        recordLatency("replay32", results); check("cross_node_atomic_replay", true);
     }
 
     @Test @Order(2) void freshFanOutAttenuatesEveryGrantWithoutMergingChains() throws Exception {
@@ -146,7 +155,7 @@ class ClusteredDelegationIT {
             for (int index = 0; index < count; index++) actors.add(input(index % 2, "actor"));
             String subject = input(1, "subject");
             List<Attempt> results = parallel(count, index -> exchange(index % 2, "actor", subject, actors.get(index)));
-            assertEquals(count, successes(results)); record("fresh" + count, results);
+            assertEquals(count, successes(results)); recordLatency("fresh" + count, results);
         }
         String first = raw(exchange(0, "actor", input(1, "subject"), input(0, "actor")));
         String second = raw(exchange(1, "subject", input(0, "next"), first));
@@ -176,17 +185,27 @@ class ClusteredDelegationIT {
         docker("kill", "--signal", "KILL", node);
         try {
             denied(exchange(1, "actor", subject, actor));
-            String continued = raw(exchange(1, "subject", input(1, "next"), issued));
-            assertEquals(2, ChainState.actorDepth(verified(continued).getOtherClaims().get("act")));
-            assertTrue(verified(continued).getExp() <= verified(issued).getExp());
+            assertAttenuatedContinuation(raw(exchange(1, "subject", input(1, "next"), issued)), issued);
         }
         finally { docker("start", node); }
-        await(() -> request(0, "GET", "/realms/" + realm + "/.well-known/openid-configuration", null, null, null).status() == 200, 120);
-        awaitCluster(); denied(exchange(0, "actor", subject, actor)); denied(exchange(1, "actor", subject, actor));
+        awaitNodeReady(0);
+        awaitCluster(); assertSpentOnBothNodes(actor, subject);
         denied(exchange(0, "subject", input(1, "next"), issued));
         raw(exchange(1, "actor", input(0, "subject"), input(1, "actor")));
         measurements.put("node_recovery_ms", (System.nanoTime() - started) / 1_000_000);
         check("node_kill_rejoin_preserves_spent_actors", true);
+    }
+
+    private void assertAttenuatedContinuation(String continued, String issued) throws Exception {
+        assertEquals(2, ChainState.actorDepth(verified(continued).getOtherClaims().get("act")));
+        assertTrue(verified(continued).getExp() <= verified(issued).getExp());
+    }
+    private void awaitNodeReady(int node) throws Exception {
+        await(() -> request(node, "GET", "/realms/" + realm + "/.well-known/openid-configuration", null, null, null).status() == 200, 120);
+    }
+    private void assertSpentOnBothNodes(String actor, String subject) throws Exception {
+        denied(exchange(0, "actor", subject, actor));
+        denied(exchange(1, "actor", subject, actor));
     }
 
     @Test @Order(5) void cachePartitionWithDatabaseAndHttpsStillAvailableCannotDoubleIssue() throws Exception {
@@ -195,7 +214,7 @@ class ClusteredDelegationIT {
         String subject = input(0, "subject");
         String revocableActor = input(0, "actor");
         String network = configuration.path("network").asText(), node = configuration.path("nodes").get(1).asText();
-        assertTrue(network.equals(configuration.path("label").asText() + "-cache"));
+        assertEquals(configuration.path("label").asText() + "-cache", network);
         long started = System.nanoTime();
         docker("network", "disconnect", network, node);
         List<Integer> accepted = new ArrayList<>();
@@ -231,6 +250,30 @@ class ClusteredDelegationIT {
     }
 
     @Test @Order(6) void taskApprovalAndCancellationRemainNativeAcrossNodesAndPartition() throws Exception {
+        enableClusterTasks();
+        String actor = input(0, "actor"), subject = input(1, "subject");
+        String authority = taskAccess(0, "task-authority"), recipient = taskAccess(1, "invoice-api");
+        Result created = registerTask(actor, subject, authority);
+        String approval = created.body().path("approval").asText(), reference = created.body().path("reference").asText();
+        List<Attempt> attempts = parallel(32, index -> taskExchange(index % 2, actor, subject, approval));
+        AccessToken output = singleAccepted(attempts);
+        assertTaskOutput(output, reference);
+        recordLatency("task_approval32", attempts); check("task_approval_is_single_use_across_nodes", true);
+        Map<String, Object> query = Map.of("reference", reference, "tokenId", output.getId(), "parametersHash", "a".repeat(64), "resource", resource, "scope", "read");
+        assertTrue(taskCheck(1, recipient, query).body().path("active").asBoolean());
+        String network = configuration.path("network").asText(), node = configuration.path("nodes").get(1).asText();
+        long started = System.nanoTime();
+        docker("network", "disconnect", network, node);
+        try {
+            assertEquals(200, request(0, "DELETE", TASK_PATH.formatted(realm) + "/contexts/" + reference, null, authority, null).status());
+            assertCancelledOnPartitionedNode(recipient, query, () -> taskExchange(1, actor, subject, approval));
+        } finally { docker("network", "connect", "--ip", configuration.path("cacheAddresses").get(1).asText(), network, node); }
+        awaitCluster();
+        assertCancelledOnBothNodes(recipient, query);
+        measurements.put("task_cancellation_partition_ms", (System.nanoTime() - started) / 1_000_000);
+        check("task_cancellation_survives_cache_partition_and_rejoin", true);
+    }
+    private void enableClusterTasks() throws Exception {
         admin("POST", "/admin/realms/" + realm + "/clients", Map.of("clientId", "task-authority", "enabled", true,
                 "protocol", "openid-connect", "publicClient", false, "fullScopeAllowed", false, "serviceAccountsEnabled", true,
                 "secret", secret, "attributes", Map.of(OWNER, "task-authority")));
@@ -242,46 +285,45 @@ class ClusteredDelegationIT {
         }
         var realmState = (com.fasterxml.jackson.databind.node.ObjectNode) admin("GET", "/admin/realms/" + realm, null).body();
         var attributes = (com.fasterxml.jackson.databind.node.ObjectNode) realmState.path("attributes");
-        attributes.put(TaskContext.PROFILE_ATTRIBUTE, TaskContext.PROFILE);
-        attributes.put(TaskContext.ISSUER_ATTRIBUTE, JSON.writeValueAsString(binding("task-authority")));
+        attributes.set(TaskContext.PROFILE_ATTRIBUTE, TextNode.valueOf(TaskContext.PROFILE));
+        attributes.set(TaskContext.ISSUER_ATTRIBUTE, TextNode.valueOf(JSON.writeValueAsString(binding("task-authority"))));
         admin("PUT", "/admin/realms/" + realm, realmState);
         var grants = document.grants().stream().map(grant -> new GrantDocument.Grant(grant.name(), grant.actor(), grant.subject(), grant.authority(),
                 grant.conditions(), 1, grant.maxTTLSeconds())).toList();
         save(new GrantDocument(2, document.phase(), document.ownerUID(), document.revision(), document.realmID(), document.audience(), grants, List.of(), TaskContext.PROFILE));
-        String path = "/realms/" + realm + "/bounded-delegation/task-context";
-        assertTrue(request(0, "GET", path, null, null, null).body().path("enabled").asBoolean());
-        assertTrue(request(1, "GET", path, null, null, null).body().path("enabled").asBoolean());
-        String actor = input(0, "actor"), subject = input(1, "subject");
-        String authority = taskAccess(0, "task-authority"), recipient = taskAccess(1, "invoice-api");
+        assertTrue(taskEnabled(0) && taskEnabled(1));
+    }
+    private boolean taskEnabled(int node) throws Exception {
+        return request(node, "GET", TASK_PATH.formatted(realm), null, null, null).body().path("enabled").asBoolean();
+    }
+    private Result registerTask(String actor, String subject, String authority) throws Exception {
         var registration = Map.of("audience", audienceID, "grant", "actor-subject", "actorJti", signed(actor).getId(), "subjectJti", signed(subject).getId(),
                 "actorSubject", users.get("actor"), "subjectSubject", users.get("subject"), "permissions", Map.of(resource, Set.of("read")),
                 "parametersHash", "a".repeat(64), "ttlSeconds", 90);
-        Result created = request(0, "POST", path + "/contexts", null, authority, registration);
+        Result created = request(0, "POST", TASK_PATH.formatted(realm) + "/contexts", null, authority, registration);
         assertEquals(201, created.status());
-        String approval = created.body().path("approval").asText(), reference = created.body().path("reference").asText();
-        List<Attempt> attempts = parallel(32, index -> taskExchange(index % 2, actor, subject, approval));
+        return created;
+    }
+    private AccessToken singleAccepted(List<Attempt> attempts) throws Exception {
         List<Attempt> accepted = attempts.stream().filter(attempt -> attempt.result().status() == 200).toList();
         assertEquals(1, accepted.size(), "Approval/actor replay duplicated task-bound issuance");
-        AccessToken output = signed(raw(accepted.getFirst().result()));
+        return signed(raw(accepted.getFirst().result()));
+    }
+    private void assertTaskOutput(AccessToken output, String reference) {
         assertEquals(Set.of("invoice-api"), Set.of(output.getAudience()));
         assertEquals(Map.of(resource, Set.of("read")), NativeAuthority.fromToken(output).permissions());
         assertEquals(reference, ((Map<?, ?>) output.getOtherClaims().get(TaskContext.CLAIM)).get("reference"));
-        record("task_approval32", attempts); check("task_approval_is_single_use_across_nodes", true);
-        Map<String, Object> query = Map.of("reference", reference, "tokenId", output.getId(), "parametersHash", "a".repeat(64), "resource", resource, "scope", "read");
-        assertTrue(request(1, "POST", path + "/check", null, recipient, query).body().path("active").asBoolean());
-        String network = configuration.path("network").asText(), node = configuration.path("nodes").get(1).asText();
-        long started = System.nanoTime();
-        docker("network", "disconnect", network, node);
-        try {
-            assertEquals(200, request(0, "DELETE", path + "/contexts/" + reference, null, authority, null).status());
-            denied(request(1, "POST", path + "/check", null, recipient, query));
-            denied(taskExchange(1, actor, subject, approval));
-        } finally { docker("network", "connect", "--ip", configuration.path("cacheAddresses").get(1).asText(), network, node); }
-        awaitCluster();
-        denied(request(0, "POST", path + "/check", null, recipient, query));
-        denied(request(1, "POST", path + "/check", null, recipient, query));
-        measurements.put("task_cancellation_partition_ms", (System.nanoTime() - started) / 1_000_000);
-        check("task_cancellation_survives_cache_partition_and_rejoin", true);
+    }
+    private void assertCancelledOnPartitionedNode(String recipient, Map<String, Object> query, Callable<Result> approvalReuse) throws Exception {
+        denied(taskCheck(1, recipient, query));
+        denied(approvalReuse.call());
+    }
+    private void assertCancelledOnBothNodes(String recipient, Map<String, Object> query) throws Exception {
+        denied(taskCheck(0, recipient, query));
+        denied(taskCheck(1, recipient, query));
+    }
+    private Result taskCheck(int node, String recipient, Map<String, Object> query) throws Exception {
+        return request(node, "POST", TASK_PATH.formatted(realm) + "/check", null, recipient, query);
     }
     private String taskAccess(int node, String client) throws Exception {
         return raw(request(node, "POST", "/realms/" + realm + "/protocol/openid-connect/token",
@@ -313,7 +355,7 @@ class ClusteredDelegationIT {
     }
     private Result saveResult(GrantDocument value) throws Exception {
         var target = admin("GET", "/admin/realms/" + realm + "/clients/" + audienceID, null).body();
-        ((com.fasterxml.jackson.databind.node.ObjectNode) target.path("attributes")).put(GrantDocument.ATTRIBUTE, JSON.writeValueAsString(value));
+        ((com.fasterxml.jackson.databind.node.ObjectNode) target.path("attributes")).set(GrantDocument.ATTRIBUTE, TextNode.valueOf(JSON.writeValueAsString(value)));
         return request(0, "PUT", "/admin/realms/" + realm + "/clients/" + audienceID, null, admin, target);
     }
     private Result admin(String method, String path, Object body) throws Exception {
@@ -337,8 +379,8 @@ class ClusteredDelegationIT {
         if (result.status() == 200) {
             AccessToken output = verified(raw(result));
             assertTrue(output.getExp() <= Math.min(signed(actor).getExp(), signed(subject).getExp()), "Input expiry bounds exceeded");
-            assertTrue(output.getSubject().equals(signed(subject).getSubject()), "Subject binding changed");
-            assertTrue(client.equals(output.getIssuedFor()), "Requester binding changed");
+            assertEquals(signed(subject).getSubject(), output.getSubject(), "Subject binding changed");
+            assertEquals(client, output.getIssuedFor(), "Requester binding changed");
         }
         return result;
     }
@@ -346,17 +388,18 @@ class ClusteredDelegationIT {
     private void denied(Result result) { assertTrue(result.status() >= 400, "Expected explicit denial/failure"); assertFalse(result.body().hasNonNull("access_token")); }
     private AccessToken signed(String raw) throws Exception {
         var jws = new JWSInput(raw); assertEquals("RS256", jws.getHeader().getAlgorithm().name());
-        PublicKey key = keys.get(jws.getHeader().getKeyId()); assertTrue(key != null, "Unqualified signing key");
-        return TokenVerifier.create(raw, AccessToken.class).withDefaultChecks().realmUrl(issuer).publicKey(key).verify().getToken();
+        PublicKey key = keys.get(jws.getHeader().getKeyId()); assertNotNull(key, "Unqualified signing key");
+        return TokenVerifier.create(raw, AccessToken.class).withChecks(new TokenVerifier.RealmUrlCheck(issuer), TokenVerifier.IS_ACTIVE,
+                new TokenVerifier.TokenTypeCheck(List.of(TokenUtil.TOKEN_TYPE_BEARER))).publicKey(key).verify().getToken();
     }
     private AccessToken verified(String raw) throws Exception {
         AccessToken token = signed(raw);
-        assertTrue(Set.of(token.getAudience()).equals(Set.of("invoice-api")), "Output audience widened");
-        assertTrue(NativeAuthority.fromToken(token).permissions().equals(Map.of(resource, Set.of("read"))), "Output authority widened");
-        assertTrue(token.getExp() <= org.keycloak.common.util.Time.currentTime() + 90, "Output expiry widened");
+        assertEquals(Set.of("invoice-api"), Set.of(token.getAudience()), "Output audience widened");
+        assertEquals(Map.of(resource, Set.of("read")), NativeAuthority.fromToken(token).permissions(), "Output authority widened");
+        assertTrue(token.getExp() <= org.keycloak.common.util.Time.currentTimeSeconds() + 90, "Output expiry widened");
         Authority authority = NativeAuthority.fromToken(token);
         assertTrue(authority.scopes().isEmpty() && authority.realmRoles().isEmpty() && authority.clientRoles().isEmpty(), "Ambient authority retained");
-        assertTrue(token.getOtherClaims().keySet().equals(Set.of("act")), "Unexpected mapper/task claims retained");
+        assertEquals(Set.of("act"), token.getOtherClaims().keySet(), "Unexpected mapper/task claims retained");
         Object act = token.getOtherClaims().get("act");
         assertTrue(act instanceof Map<?, ?>, "Actor proof absent");
         Map<?, ?> current = (Map<?, ?>) act;
@@ -376,7 +419,7 @@ class ClusteredDelegationIT {
             for (var future : futures) result.add(future.get()); return result;
         }
     }
-    private void record(String name, List<Attempt> attempts) {
+    private void recordLatency(String name, List<Attempt> attempts) {
         double[] sorted = attempts.stream().mapToDouble(Attempt::milliseconds).sorted().toArray();
         measurements.put(name, Map.of("samples", sorted.length, "accepted", attempts.stream().filter(a -> a.result().status() == 200).count(),
                 "p50_ms", sorted[(int) Math.ceil(sorted.length * .5) - 1], "p95_ms", sorted[(int) Math.ceil(sorted.length * .95) - 1]));
@@ -395,7 +438,7 @@ class ClusteredDelegationIT {
     private void docker(String... arguments) throws Exception {
         List<String> command = new ArrayList<>(List.of("docker")); command.addAll(Arrays.asList(arguments));
         var process = new ProcessBuilder(command).redirectErrorStream(true).start(); process.getInputStream().readAllBytes();
-        assertTrue(process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS) && process.exitValue() == 0, "Owned cluster fault operation failed");
+        assertTrue(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0, "Owned cluster fault operation failed");
     }
     private void awaitCluster() throws Exception {
         await(() -> {
@@ -409,9 +452,20 @@ class ClusteredDelegationIT {
         }, 120);
     }
     private void await(Condition condition, int seconds) throws Exception {
-        long end = System.nanoTime() + Duration.ofSeconds(seconds).toNanos();
-        while (System.nanoTime() < end) { try { if (condition.ready()) return; } catch (java.io.IOException ignored) { } Thread.sleep(500); }
-        assertTrue(false, "Native cluster recovery deadline exceeded");
+        var ready = new CompletableFuture<Void>();
+        try (var poller = Executors.newSingleThreadScheduledExecutor()) {
+            poller.scheduleWithFixedDelay(() -> {
+                try { if (condition.ready()) ready.complete(null); }
+                catch (java.io.IOException restarting) { /* A restarting node refuses connections; poll again. */ }
+                catch (Exception | AssertionError ex) { ready.completeExceptionally(ex); }
+            }, 0, 500, TimeUnit.MILLISECONDS);
+            ready.get(seconds, TimeUnit.SECONDS);
+        } catch (TimeoutException ex) {
+            fail("Native cluster recovery deadline exceeded");
+        } catch (ExecutionException ex) {
+            if (ex.getCause() instanceof AssertionError failure) throw failure;
+            throw (Exception) ex.getCause();
+        }
     }
     @FunctionalInterface private interface Condition { boolean ready() throws Exception; }
     @FunctionalInterface private interface Exchange { Result run(int index) throws Exception; }

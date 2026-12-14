@@ -14,7 +14,7 @@ public final class BoundedTokenExchangeProviderFactory implements TokenExchangeP
     @Override public String getId() { return "bounded-delegation"; }
     @Override public int order() { return 100; }
     @Override public boolean isSupported(Config.Scope config) { return Profile.isFeatureEnabled(Profile.Feature.TOKEN_EXCHANGE_STANDARD_V2); }
-    @Override public void init(Config.Scope config) {}
-    @Override public void postInit(KeycloakSessionFactory factory) {}
-    @Override public void close() {}
+    @Override public void init(Config.Scope config) { /* No server configuration to read. */ }
+    @Override public void postInit(KeycloakSessionFactory factory) { /* No post-initialization work. */ }
+    @Override public void close() { /* Holds no resources. */ }
 }

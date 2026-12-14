@@ -25,6 +25,12 @@ from urllib.request import Request, urlopen
 from cluster import Lab, ROOT, digest
 
 ATTRIBUTE = "oauth.bounded-delegation.v1"
+GITHUB = "https://github.com/"
+REALMS = "/realms/"
+TOKEN_PATH = "/protocol/openid-connect/token"
+IDENTITY_ATTRIBUTE = "bounded.lifecycle.identity"
+CLIENTS = "/clients/"
+TOKEN_EXCHANGE = "standard.token.exchange.enabled"
 ACCESS = "urn:ietf:params:oauth:token-type:access_token"
 CHECKS = (
     "baseline_signed_software_exchange", "upgrade_preserves_native_identities_and_journal",
@@ -60,7 +66,7 @@ def baseline_source(pin, sdk):
     name = "bounded-delegation-" + pin["tag"][1:] + "-keycloak-" + sdk + ".jar"
     jar = directory / name
     if not jar.exists():
-        url = "https://github.com/" + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + name
+        url = GITHUB + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + name
         with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory) as temporary:
             staged = Path(temporary) / name
             with urlopen(url, timeout=90) as response:
@@ -82,7 +88,7 @@ def rebuilt_baseline(pin, sdk):
         with tempfile.TemporaryDirectory(prefix="fetch-", dir=directory.parent) as temporary:
             source = Path(temporary) / "source"
             source.mkdir()
-            for args in (("init", "--quiet"), ("remote", "add", "origin", "https://github.com/" + pin["repository"] + ".git"),
+            for args in (("init", "--quiet"), ("remote", "add", "origin", GITHUB + pin["repository"] + ".git"),
                          ("fetch", "--quiet", "--depth=1", "origin", pin["revision"]), ("checkout", "--quiet", "--detach", "FETCH_HEAD")):
                 subprocess.run(["git", "--no-replace-objects", *args], cwd=source, check=True, timeout=120)
             source.rename(directory)
@@ -90,7 +96,7 @@ def rebuilt_baseline(pin, sdk):
     dirty = subprocess.check_output(["git", "--no-replace-objects", "status", "--porcelain"], cwd=directory, text=True).strip()
     remote = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=directory, text=True).strip()
     require(not directory.is_symlink() and head == pin["revision"] and not dirty
-            and remote == "https://github.com/" + pin["repository"] + ".git", "Modified lifecycle baseline source")
+            and remote == GITHUB + pin["repository"] + ".git", "Modified lifecycle baseline source")
     env = {**os.environ, "MAVEN_USER_HOME": os.environ.get("MAVEN_USER_HOME", str(ROOT / ".tools/maven-user"))}
     subprocess.run([str(directory / "mvnw"), "-B", "-ntp", "-Dkeycloak.version=" + sdk,
                     "-Dmaven.repo.local=" + os.environ.get("MAVEN_REPO_LOCAL", str(ROOT / ".tools/maven")),
@@ -121,7 +127,7 @@ class Lifecycle:
         self.lab, self.context = lab, context
         self.realm = "lifecycle-" + lab.name
         self.base = "/admin/realms/" + self.realm
-        self.issuer = lab.issuer + "/realms/" + self.realm
+        self.issuer = lab.issuer + REALMS + self.realm
         self.secret = lab.password
         self.clients, self.users, self.keys, self.checks, self.timings = {}, {}, {}, {}, {}
         self.admin, self.admin_at = "", 0
@@ -160,11 +166,11 @@ class Lifecycle:
         return result[1]["access_token"]
 
     def access(self, client):
-        return self.raw(self.request("POST", "/realms/" + self.realm + "/protocol/openid-connect/token", form={
+        return self.raw(self.request("POST", REALMS + self.realm + TOKEN_PATH, form={
             "grant_type": "client_credentials", "client_id": client, "client_secret": self.secret}))
 
     def input(self, client):
-        return self.raw(self.request("POST", "/realms/" + self.realm + "/protocol/openid-connect/token", bearer=self.access(client), form={
+        return self.raw(self.request("POST", REALMS + self.realm + TOKEN_PATH, bearer=self.access(client), form={
             "grant_type": "urn:ietf:params:oauth:grant-type:uma-ticket", "audience": "invoice-api", "permission": "invoice#read"}))
 
     def exchange(self, actor, subject, approval=None, accepted=True):
@@ -172,7 +178,7 @@ class Lifecycle:
                 "actor_token": actor, "actor_token_type": ACCESS, "subject_token": subject, "subject_token_type": ACCESS, "audience": "invoice-api"}
         if approval is not None:
             form["task_context"] = approval
-        result = self.request("POST", "/realms/" + self.realm + "/protocol/openid-connect/token", form=form,
+        result = self.request("POST", REALMS + self.realm + TOKEN_PATH, form=form,
                               expected=(200,) if accepted else (400, 401, 403))
         if not accepted:
             require(not result[1].get("access_token"), "Refused lifecycle exchange returned a token")
@@ -210,18 +216,18 @@ class Lifecycle:
         return claims
 
     def binding(self, client):
-        return {"id": self.clients[client], "attribute": "bounded.lifecycle.identity", "value": client}
+        return {"id": self.clients[client], "attribute": IDENTITY_ATTRIBUTE, "value": client}
 
     def save(self, document):
-        client = self.api("GET", self.base + "/clients/" + self.clients["invoice-api"])
+        client = self.api("GET", self.base + CLIENTS + self.clients["invoice-api"])
         client["attributes"][ATTRIBUTE] = json.dumps(document, separators=(",", ":"))
-        self.api("PUT", self.base + "/clients/" + self.clients["invoice-api"], client)
+        self.api("PUT", self.base + CLIENTS + self.clients["invoice-api"], client)
 
     def preserved(self):
         for name, identifier in self.clients.items():
             values = self.api("GET", self.base + "/clients?" + urlencode({"clientId": name}))
             require(len(values) == 1 and values[0]["id"] == identifier, "Lifecycle replaced a native identity")
-        current = self.api("GET", self.base + "/clients/" + self.clients["invoice-api"])
+        current = self.api("GET", self.base + CLIENTS + self.clients["invoice-api"])
         return current["attributes"][ATTRIBUTE] == json.dumps(self.document, separators=(",", ":"))
 
     def setup(self):
@@ -230,11 +236,11 @@ class Lifecycle:
         for name in ("actor", "subject", "invoice-api", "task-authority"):
             self.api("POST", self.base + "/clients", {"clientId": name, "enabled": True, "protocol": "openid-connect",
                 "publicClient": False, "fullScopeAllowed": False, "serviceAccountsEnabled": True, "secret": self.secret,
-                "authorizationServicesEnabled": name == "invoice-api", "attributes": {"bounded.lifecycle.identity": name,
-                    "standard.token.exchange.enabled": "true", "oauth.bounded-delegation.actor.v1": "lifecycle-bound"}})
+                "authorizationServicesEnabled": name == "invoice-api", "attributes": {IDENTITY_ATTRIBUTE: name,
+                    TOKEN_EXCHANGE: "true", "oauth.bounded-delegation.actor.v1": "lifecycle-bound"}})
             self.clients[name] = self.api("GET", self.base + "/clients?clientId=" + name)[0]["id"]
-            self.users[name] = self.api("GET", self.base + "/clients/" + self.clients[name] + "/service-account-user")["id"]
-        base = self.base + "/clients/" + self.clients["invoice-api"] + "/authz/resource-server"
+            self.users[name] = self.api("GET", self.base + CLIENTS + self.clients[name] + "/service-account-user")["id"]
+        base = self.base + CLIENTS + self.clients["invoice-api"] + "/authz/resource-server"
         for route in ("permission", "resource", "policy"):
             for item in self.api("GET", base + "/" + route):
                 self.api("DELETE", base + "/" + route + "/" + item["_id" if route == "resource" else "id"])
@@ -251,10 +257,10 @@ class Lifecycle:
             "realmID": self.api("GET", self.base)["id"], "audience": self.binding("invoice-api"), "retiredActors": [],
             "grants": [{"name": "read", "actor": self.binding("actor"), "subject": self.binding("subject"),
                 "authority": {"scopes": [], "realmRoles": [], "clientRoles": {}, "permissions": {self.resource: ["read"]}},
-                "conditions": [{"kind": "client", "id": self.clients[name], "attribute": "bounded.lifecycle.identity", "value": name}
+                "conditions": [{"kind": "client", "id": self.clients[name], "attribute": IDENTITY_ATTRIBUTE, "value": name}
                                for name in ("actor", "subject")], "maxDepth": 1, "maxTTLSeconds": 90}]}
         self.save(self.document)
-        jwks = self.request("GET", "/realms/" + self.realm + "/protocol/openid-connect/certs")[1]
+        jwks = self.request("GET", REALMS + self.realm + "/protocol/openid-connect/certs")[1]
         for key in jwks["keys"]:
             if key.get("kty") == "RSA" and key.get("use") == "sig":
                 result = subprocess.run(["openssl", "rsa", "-RSAPublicKey_in", "-inform", "DER", "-pubout"],
@@ -272,12 +278,12 @@ class Lifecycle:
             "oauth.bounded-delegation.task.issuer": json.dumps(self.binding("task-authority"))})
         self.api("PUT", self.base, realm)
         for name in ("task-authority", "invoice-api"):
-            self.api("POST", self.base + "/clients/" + self.clients[name] + "/protocol-mappers/models", {
+            self.api("POST", self.base + CLIENTS + self.clients[name] + "/protocol-mappers/models", {
                 "name": "task-endpoint", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
                 "config": {"included.custom.audience": "bounded-delegation-task-context", "access.token.claim": "true"}})
         document = {**self.document, "version": 2, "profile": "task-bound-software"}
         self.save(document)
-        path = "/realms/" + self.realm + "/bounded-delegation/task-context"
+        path = REALMS + self.realm + "/bounded-delegation/task-context"
         actor, subject = self.input("actor"), self.input("subject")
         registration = {"audience": self.clients["invoice-api"], "grant": "read", "actorJti": self.verify(actor)["jti"],
             "subjectJti": self.verify(subject)["jti"], "actorSubject": self.users["actor"], "subjectSubject": self.users["subject"],
@@ -319,7 +325,7 @@ class Lifecycle:
         self.record("upgrade_preserves_native_identities_and_journal", self.preserved())
         self.record("upgrade_preserves_spent_actor", self.replay())
         self.record("upgrade_accepts_fresh_software_evidence", bool(self.fresh()))
-        path = "/realms/" + self.realm + "/bounded-delegation/task-context"
+        path = REALMS + self.realm + "/bounded-delegation/task-context"
         self.record("task_option_is_not_implicitly_enabled", self.request("GET", path)[1].get("enabled") is False)
         self.task_round_trip()
         self.replace(baseline_image, "rollback")
@@ -328,20 +334,20 @@ class Lifecycle:
         self.record("rollback_accepts_fresh_software_evidence", bool(self.fresh()))
         self.document = {**self.document, "phase": "Prepared"}
         self.save(self.document)
-        actor = self.api("GET", self.base + "/clients/" + self.clients["actor"])
-        actor["attributes"]["standard.token.exchange.enabled"] = "false"
-        self.api("PUT", self.base + "/clients/" + self.clients["actor"], actor)
+        actor = self.api("GET", self.base + CLIENTS + self.clients["actor"])
+        actor["attributes"][TOKEN_EXCHANGE] = "false"
+        self.api("PUT", self.base + CLIENTS + self.clients["actor"], actor)
         self.record("removal_preparation_refuses_new_issuance", self.exchange(self.input("actor"), self.input("subject"), accepted=False))
         self.replace(absent, "removal")
-        self.record("removed_provider_is_absent", self.request("GET", "/realms/" + self.realm + "/bounded-delegation", expected=(404,))[0] == 404)
+        self.record("removed_provider_is_absent", self.request("GET", REALMS + self.realm + "/bounded-delegation", expected=(404,))[0] == 404)
         self.record("removal_preserves_native_identities_and_journal", self.preserved())
         self.record("removed_provider_cannot_issue_delegation", self.exchange(self.input("actor"), self.input("subject"), accepted=False))
         self.record("removal_preserves_native_client_credentials", self.verify(self.access("subject"))["sub"] == self.users["subject"])
         self.replace(candidate, "reinstall")
         self.record("reinstall_retains_explicit_exchange_disable", self.exchange(self.input("actor"), self.input("subject"), accepted=False))
-        actor = self.api("GET", self.base + "/clients/" + self.clients["actor"])
-        actor["attributes"]["standard.token.exchange.enabled"] = "true"
-        self.api("PUT", self.base + "/clients/" + self.clients["actor"], actor)
+        actor = self.api("GET", self.base + CLIENTS + self.clients["actor"])
+        actor["attributes"][TOKEN_EXCHANGE] = "true"
+        self.api("PUT", self.base + CLIENTS + self.clients["actor"], actor)
         self.document = {**self.document, "phase": "Committed"}
         self.save(self.document)
         self.record("reinstall_preserves_spent_actor", self.replay())

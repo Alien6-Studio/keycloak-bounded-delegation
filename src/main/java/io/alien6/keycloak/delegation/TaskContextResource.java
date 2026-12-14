@@ -35,17 +35,17 @@ public final class TaskContextResource {
     }
     @POST @Path("contexts") @Consumes(MediaType.APPLICATION_JSON)
     public Response create(InputStream body) {
-        try { return response(201, TaskContext.create(session, realm(), authenticate(), TaskContext.read(body, TaskContext.Registration.class), Time.currentTime())); }
+        try { return response(201, TaskContext.create(session, realm(), authenticate(), TaskContext.read(body, TaskContext.Registration.class), Time.currentTimeSeconds())); }
         catch (Bounds.Rejected ex) { return denied(); }
     }
     @DELETE @Path("contexts/{reference}")
     public Response cancel(@PathParam("reference") String reference) {
-        try { TaskContext.cancel(session, realm(), authenticate(), reference, Time.currentTime()); return response(200, Map.of("cancelled", true)); }
+        try { TaskContext.cancel(session, realm(), authenticate(), reference, Time.currentTimeSeconds()); return response(200, Map.of("cancelled", true)); }
         catch (Bounds.Rejected ex) { return denied(); }
     }
     @POST @Path("check") @Consumes(MediaType.APPLICATION_JSON)
     public Response check(InputStream body) {
-        try { return response(200, Map.of("active", TaskContext.check(session, realm(), authenticate(), TaskContext.read(body, TaskContext.Check.class), Time.currentTime()))); }
+        try { return response(200, Map.of("active", TaskContext.check(session, realm(), authenticate(), TaskContext.read(body, TaskContext.Check.class), Time.currentTimeSeconds()))); }
         catch (Bounds.Rejected ex) { return denied(); }
     }
     private RealmModel realm() { return session.getContext().getRealm(); }
@@ -53,14 +53,14 @@ public final class TaskContextResource {
         if (!"https".equals(session.getContext().getUri().getRequestUri().getScheme())) throw new Bounds.Rejected("task_tls_required");
         TaskContext.issuer(session, realm());
         var auth = new AppAuthManager.BearerTokenAuthenticator(session).authenticate();
-        if (auth == null || auth.getToken().getAudience() == null || auth.getToken().getAudience().length != 1
-                || !Arrays.asList(auth.getToken().getAudience()).contains(TaskContext.ENDPOINT_AUDIENCE)
-                || auth.getToken().getOtherClaims().containsKey("act")) throw new Bounds.Rejected("task_authentication_required");
-        var client = session.clients().getClientByClientId(realm(), auth.getToken().getIssuedFor());
-        if (auth.getUser() == null || !auth.getUser().getId().equals(auth.getToken().getSubject())
+        if (auth == null || auth.token().getAudience() == null || auth.token().getAudience().length != 1
+                || !Arrays.asList(auth.token().getAudience()).contains(TaskContext.ENDPOINT_AUDIENCE)
+                || auth.token().getOtherClaims().containsKey("act")) throw new Bounds.Rejected("task_authentication_required");
+        var client = session.clients().getClientByClientId(realm(), auth.token().getIssuedFor());
+        if (auth.user() == null || !auth.user().getId().equals(auth.token().getSubject())
                 || client == null || !client.isEnabled() || client.isPublicClient() || !client.isServiceAccountsEnabled()
-                || !auth.getUser().isEnabled() || !client.getId().equals(auth.getUser().getServiceAccountClientLink())
-                || !auth.getUser().equals(session.users().getServiceAccount(client))) throw new Bounds.Rejected("task_authentication_required");
+                || !auth.user().isEnabled() || !client.getId().equals(auth.user().getServiceAccountClientLink())
+                || !auth.user().equals(session.users().getServiceAccount(client))) throw new Bounds.Rejected("task_authentication_required");
         return client.getId();
     }
     private static Response denied() { return response(403, Map.of("error", "task_authorization_refused")); }

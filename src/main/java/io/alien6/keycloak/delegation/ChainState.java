@@ -15,6 +15,10 @@ import org.keycloak.representations.AccessToken;
 
 /** Private, expiring server evidence. No token, token hash or human inventory is retained. */
 record ChainState(int depth, int maxDepth, int maxTTLSeconds, Map<String, String> policies) {
+    private static final String DEPTH_KEY = "depth";
+    private static final String MAX_DEPTH_KEY = "maxDepth";
+    private static final String MAX_TTL_KEY = "maxTTLSeconds";
+
     ChainState {
         if (depth < 0 || depth > SoftwareProfile.MAX_DEPTH || maxDepth < 1 || maxDepth > SoftwareProfile.MAX_DEPTH || maxTTLSeconds < 1 || maxTTLSeconds > SoftwareProfile.MAX_TTL_SECONDS
                 || policies == null || policies.size() > 8) throw new Bounds.Rejected("chain_invalid");
@@ -27,11 +31,11 @@ record ChainState(int depth, int maxDepth, int maxTTLSeconds, Map<String, String
         Map<String, String> evidence = session.singleUseObjects().get(key(realm, "issued", token.getId()));
         if (evidence == null) throw new Bounds.Rejected("chain_unqualified");
         try {
-            int depth = Integer.parseInt(evidence.get("depth"));
+            int depth = Integer.parseInt(evidence.get(DEPTH_KEY));
             Map<String, String> policies = new HashMap<>(evidence);
-            policies.keySet().removeAll(java.util.Set.of("depth", "maxDepth", "maxTTLSeconds"));
-            ChainState state = new ChainState(depth, Integer.parseInt(evidence.get("maxDepth")),
-                    Integer.parseInt(evidence.get("maxTTLSeconds")), policies);
+            policies.keySet().removeAll(java.util.Set.of(DEPTH_KEY, MAX_DEPTH_KEY, MAX_TTL_KEY));
+            ChainState state = new ChainState(depth, Integer.parseInt(evidence.get(MAX_DEPTH_KEY)),
+                    Integer.parseInt(evidence.get(MAX_TTL_KEY)), policies);
             if (actorDepth(act) != depth) throw new Bounds.Rejected("chain_invalid");
             state.policies.forEach((id, expected) -> {
                 ClientModel target = session.clients().getClientById(realm, id);
@@ -72,9 +76,9 @@ record ChainState(int depth, int maxDepth, int maxTTLSeconds, Map<String, String
 
     void save(KeycloakSession session, RealmModel realm, AccessToken token, long now) {
         Map<String, String> values = new HashMap<>(policies);
-        values.put("depth", Integer.toString(depth));
-        values.put("maxDepth", Integer.toString(maxDepth));
-        values.put("maxTTLSeconds", Integer.toString(maxTTLSeconds));
+        values.put(DEPTH_KEY, Integer.toString(depth));
+        values.put(MAX_DEPTH_KEY, Integer.toString(maxDepth));
+        values.put(MAX_TTL_KEY, Integer.toString(maxTTLSeconds));
         String key = key(realm, "issued", token.getId());
         if (token.getExp() == null || token.getExp() <= now || !NativeState.claim(session, key, token.getExp() - now)) {
             throw new Bounds.Rejected("chain_record_unavailable");

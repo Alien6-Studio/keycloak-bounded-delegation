@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BoundsTest {
     private final Authority read = authority("read");
     private final Authority write = authority("read", "write");
-    private final Authority none = authority();
 
     private static Authority authority(String... scopes) {
         Set<String> values = Set.of(scopes);
@@ -25,7 +24,7 @@ class BoundsTest {
     private Bounds.Decision decide(Authority actor, Authority subject, Authority grant, Authority requested,
                                    Authority currentActor, Authority currentSubject) {
         return Bounds.evaluate(new Bounds.Input(actor, 1100, 0), new Bounds.Input(subject, 1050, 0),
-                new Bounds.Grant(grant, 1, 120), requested, currentActor, currentSubject, 1000, 1600);
+                new Bounds.Grant(grant, 1, 120), requested, new Bounds.Current(currentActor, currentSubject), 1000, 1600);
     }
 
     @Test void refusesWiderSubjectOrActorOrGrantOrCurrentAuthority() {
@@ -56,7 +55,7 @@ class BoundsTest {
             long[] values = {1500, 1500, 1500, 1500};
             values[earliest] = bounds[earliest];
             var decision = Bounds.evaluate(new Bounds.Input(read, values[0], 0), new Bounds.Input(read, values[1], 0),
-                    new Bounds.Grant(read, 1, (int) (values[2] - 1000)), read, read, read, 1000, values[3]);
+                    new Bounds.Grant(read, 1, (int) (values[2] - 1000)), read, new Bounds.Current(read, read), 1000, values[3]);
             assertEquals(bounds[earliest], decision.expiresAt());
         }
     }
@@ -67,7 +66,7 @@ class BoundsTest {
             values[index] = 1000;
             assertEquals("expired_input", assertThrows(Bounds.Rejected.class,
                     () -> Bounds.evaluate(new Bounds.Input(read, values[0], 0), new Bounds.Input(read, values[1], 0),
-                            new Bounds.Grant(read, 1, 120), read, read, read, 1000, values[2])).code());
+                            new Bounds.Grant(read, 1, 120), read, new Bounds.Current(read, read), 1000, values[2])).code());
         }
     }
 
@@ -78,10 +77,10 @@ class BoundsTest {
                 var subject = new Bounds.Input(read, 1100, subjectDepth);
                 if (Math.max(actorDepth, subjectDepth) >= 2) {
                     assertEquals("depth_exceeded", assertThrows(Bounds.Rejected.class,
-                            () -> Bounds.evaluate(actor, subject, new Bounds.Grant(read, 2, 120), read, read, read, 1000, 1100)).code());
+                            () -> Bounds.evaluate(actor, subject, new Bounds.Grant(read, 2, 120), read, new Bounds.Current(read, read), 1000, 1100)).code());
                 } else {
                     assertEquals(Math.max(actorDepth, subjectDepth) + 1,
-                            Bounds.evaluate(actor, subject, new Bounds.Grant(read, 2, 120), read, read, read, 1000, 1100).depth());
+                            Bounds.evaluate(actor, subject, new Bounds.Grant(read, 2, 120), read, new Bounds.Current(read, read), 1000, 1100).depth());
                 }
             }
         }
@@ -113,16 +112,20 @@ class BoundsTest {
         Authority authority = new Authority(mutable, mutable, Map.of("api", mutable), Map.of("resource", mutable));
         mutable.add("write");
         assertEquals(read, authority);
-        assertThrows(UnsupportedOperationException.class, () -> authority.permissions().get("resource").add("write"));
+        Set<String> permissions = authority.permissions().get("resource");
+        assertThrows(UnsupportedOperationException.class, () -> permissions.add("write"));
     }
 
     @Test void refusesMalformedAndOversizedAuthority() {
         assertThrows(IllegalArgumentException.class, () -> authority(""));
         assertThrows(IllegalArgumentException.class, () -> authority("read\nwrite"));
-        assertThrows(IllegalArgumentException.class, () -> authority("x".repeat(513)));
+        String oversized = "x".repeat(513);
+        assertThrows(IllegalArgumentException.class, () -> authority(oversized));
         Set<String> tooMany = new HashSet<>();
         for (int i = 0; i <= 1024; i++) tooMany.add("s" + i);
-        assertThrows(IllegalArgumentException.class, () -> new Authority(tooMany, Set.of(), Map.of(), Map.of()));
+        Set<String> noRoles = Set.of();
+        Map<String, Set<String>> noGrants = Map.of();
+        assertThrows(IllegalArgumentException.class, () -> new Authority(tooMany, noRoles, noGrants, noGrants));
     }
 
     @Test void refusesInvalidBounds() {

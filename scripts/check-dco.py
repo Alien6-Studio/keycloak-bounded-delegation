@@ -29,7 +29,7 @@ def command(args, *, cwd=None, input=None):
     return result.stdout
 
 
-def commits(base, head, git):
+def verify_range(base, head, git):
     for revision in (base, head):
         if not isinstance(revision, str) or not SHA.fullmatch(revision):
             raise ValueError("DCO base and head must be full commit SHAs")
@@ -39,20 +39,25 @@ def commits(base, head, git):
     revisions = git("rev-list", "--reverse", base + ".." + head).splitlines()
     if not revisions or any(not SHA.fullmatch(revision) for revision in revisions):
         raise ValueError("DCO range must contain pull-request commits")
-    result = []
-    for revision in revisions:
-        raw = git("show", "--no-show-signature", "--no-patch",
-                  "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B",
-                  "--end-of-options", revision)
-        fields = raw.split("\0", 5)
-        if len(fields) != 6 or fields[0] != revision:
-            raise ValueError("Malformed DCO commit metadata for " + revision)
-        for name, email in ((fields[1], fields[2]), (fields[3], fields[4])):
-            if not name.strip() or not IDENTITY.fullmatch(name + " <" + email + ">"):
-                raise ValueError("Malformed DCO author/committer identity for " + revision)
-        result.append({"sha": revision, "author": {"name": fields[1], "email": fields[2]},
-                       "committer": {"name": fields[3], "email": fields[4]}, "message": fields[5]})
-    return result
+    return revisions
+
+
+def read_commit(revision, git):
+    raw = git("show", "--no-show-signature", "--no-patch",
+              "--format=%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B",
+              "--end-of-options", revision)
+    fields = raw.split("\0", 5)
+    if len(fields) != 6 or fields[0] != revision:
+        raise ValueError("Malformed DCO commit metadata for " + revision)
+    for name, email in ((fields[1], fields[2]), (fields[3], fields[4])):
+        if not name.strip() or not IDENTITY.fullmatch(name + " <" + email + ">"):
+            raise ValueError("Malformed DCO author/committer identity for " + revision)
+    return {"sha": revision, "author": {"name": fields[1], "email": fields[2]},
+            "committer": {"name": fields[3], "email": fields[4]}, "message": fields[5]}
+
+
+def commits(base, head, git):
+    return [read_commit(revision, git) for revision in verify_range(base, head, git)]
 
 
 def has_signoff(commit, trailers):

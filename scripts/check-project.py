@@ -12,22 +12,24 @@ import release as release_tools
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(root=ROOT):
-    contract = json.loads((root / "compatibility.json").read_text())
+def check_window(contract):
     versions = contract["keycloak"]
     if (contract["schema"] != 1 or contract["java"] != 21 or contract["state"] != "experimental"
             or not versions or len(versions) != len(set(versions))
-            or any(not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) for version in versions)):
+            or any(not re.fullmatch(r"\d+\.\d+\.\d+", version, re.ASCII) for version in versions)):
         raise ValueError("Invalid experimental qualification window")
+    return versions
+
+
+def check_sdk_defaults(root, contract, versions):
     pom = ET.parse(root / "pom.xml").getroot()
-    ns = {"m": "http://maven.apache.org/POM/4.0.0"}
     policy = contract.get("release", {})
-    if policy != {"stable_version": "0.1.1", "support_policy": "docs/support-policy.md"}:
+    if policy != {"stable_version": "0.1.1", "support_policy": "SECURITY.md"}:
         raise ValueError("Stable release requires its exact reviewed support policy")
-    default = pom.findtext("m:properties/m:keycloak.version", namespaces=ns)
+    default = pom.findtext("{*}properties/{*}keycloak.version")
     if default not in versions:
         raise ValueError("Default Maven SDK is not qualified")
-    release_tools.release_version(pom.findtext("m:version", namespaces=ns), contract, root)
+    release_tools.release_version(pom.findtext("{*}version"), contract, root)
     task_source = (root / "src/main/java/io/alien6/keycloak/delegation/TaskContext.java").read_text()
     task_sdks = re.search(r'Set.of\(([^)]*)\).contains\(Version.VERSION\)', task_source)
     if task_sdks is None or sorted(re.findall(r'"([0-9.]+)"', task_sdks[1])) != sorted(versions):
@@ -35,34 +37,54 @@ def check(root=ROOT):
     make_default = re.search(r"(?m)^KEYCLOAK_VERSION \?= (\S+)$", (root / "Makefile").read_text())
     if make_default is None or make_default[1] != default:
         raise ValueError("Make and Maven must use the same qualified default SDK")
-    if pom.findtext("m:properties/m:maven.compiler.release", namespaces=ns) != str(contract["java"]):
+    if pom.findtext("{*}properties/{*}maven.compiler.release") != str(contract["java"]):
         raise ValueError("Java release differs from qualification")
+
+
+def check_native_tests(root, contract):
     test = root / "src/it/java" / (contract["native"]["test_class"].replace(".", "/") + ".java")
     names = sorted(re.findall(r"@Test\s+void\s+(\w+)\(", test.read_text()))
     if not names or names != contract["native"]["tests"] or len(names) != len(set(names)):
         raise ValueError("Native test inventory drift")
+
+
+def check_cluster_images(images, versions):
+    return (images.get("schema") == 1 and set(images.get("keycloak", {})) == set(versions)
+            and all(re.fullmatch(r"quay\.io/keycloak/keycloak:" + re.escape(version) + r"@sha256:[0-9a-f]{64}", image)
+                    for version, image in images["keycloak"].items())
+            and re.fullmatch(r"docker\.io/library/postgres:[0-9.]+@sha256:[0-9a-f]{64}", images.get("postgres", "")))
+
+
+def check_cluster(root, contract, versions):
     cluster = contract["cluster"]
     cluster_source = root / "src/cluster/java" / (cluster["test_class"].replace(".", "/") + ".java")
     cluster_tests = sorted(re.findall(r"@Test\s+@Order\(\d+\)\s+void\s+(\w+)\(", cluster_source.read_text()))
     images = json.loads((root / cluster["images"]).read_text())
     if (cluster.get("required_for_release") is not True or cluster.get("state_store") != "database" or cluster.get("feature") != "stateless"
             or not cluster_tests or cluster_tests != cluster["tests"] or len(cluster_tests) != len(set(cluster_tests))
-            or images.get("schema") != 1 or set(images.get("keycloak", {})) != set(versions)
-            or any(not re.fullmatch(r"quay\.io/keycloak/keycloak:" + re.escape(version) + r"@sha256:[0-9a-f]{64}", image)
-                   for version, image in images["keycloak"].items())
-            or not re.fullmatch(r"docker\.io/library/postgres:[0-9.]+@sha256:[0-9a-f]{64}", images.get("postgres", ""))):
+            or not check_cluster_images(images, versions)):
         raise ValueError("Native database/cluster qualification inventory drift")
+
+
+def check_lifecycle_baseline(baseline, versions):
+    return (baseline.get("schema") == 1 and baseline.get("repository") == "Alien6-Studio/keycloak-bounded-delegation"
+            and re.fullmatch(r"[0-9a-f]{40}", baseline.get("revision", ""))
+            and baseline.get("tag") == "v0.1.0"
+            and baseline.get("published_jars") and isinstance(baseline.get("source_built"), list)
+            and len(set(baseline["published_jars"])) + len(baseline["source_built"]) == len(versions)
+            and set(baseline["published_jars"]) | set(baseline["source_built"]) == set(versions)
+            and all(re.fullmatch(r"[0-9a-f]{64}", value) for value in baseline["published_jars"].values()))
+
+
+def check_lifecycle(root, contract, versions):
     lifetime = contract["lifecycle"]
     baseline = json.loads((root / lifetime["baseline"]).read_text())
     if (lifetime.get("required_for_release") is not True or lifetime.get("checks") != list(lifecycle.CHECKS)
-            or baseline.get("schema") != 1 or baseline.get("repository") != "Alien6-Studio/keycloak-bounded-delegation"
-            or not re.fullmatch(r"[0-9a-f]{40}", baseline.get("revision", ""))
-            or baseline.get("tag") != "v0.1.0"
-            or not baseline.get("published_jars") or not isinstance(baseline.get("source_built"), list)
-            or len(set(baseline["published_jars"])) + len(baseline["source_built"]) != len(versions)
-            or set(baseline["published_jars"]) | set(baseline["source_built"]) != set(versions)
-            or any(not re.fullmatch(r"[0-9a-f]{64}", value) for value in baseline["published_jars"].values())):
+            or not check_lifecycle_baseline(baseline, versions)):
         raise ValueError("Native lifecycle qualification inventory drift")
+
+
+def check_workflows(root, contract, versions):
     for filename in ("ci.yml", "release.yml"):
         workflow = yaml.safe_load((root / ".github/workflows" / filename).read_text())
         if workflow["jobs"]["qualify"]["strategy"]["matrix"]["keycloak"] != versions:
@@ -81,7 +103,11 @@ def check(root=ROOT):
             or release["jobs"]["eligibility"]["steps"][0]["with"]["ref"] != "${{ github.workflow_sha }}"
             or release["jobs"]["draft"]["permissions"] != {"contents": "write", "id-token": "write", "attestations": "write"}):
         raise ValueError("Release environment/publisher authority drift")
-    properties = dict(line.split("=", 1) for line in (root / ".mvn/wrapper/maven-wrapper.properties").read_text().splitlines() if "=" in line)
+
+
+def check_pins(root):
+    lines = (root / ".mvn/wrapper/maven-wrapper.properties").read_text().splitlines()
+    properties = {key: value for key, separator, value in (line.partition("=") for line in lines) if separator}
     if (not re.fullmatch(r"https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/([0-9.]+)/apache-maven-\1-bin\.zip", properties.get("distributionUrl", ""))
             or not re.fullmatch(r"[0-9a-f]{64}", properties.get("distributionSha256Sum", ""))):
         raise ValueError("Maven wrapper must pin its official distribution and SHA256")
@@ -92,6 +118,17 @@ def check(root=ROOT):
     upstream = json.loads((root / "upstream.json").read_text())
     if upstream["repository"] != "keycloak/keycloak" or not re.fullmatch(r"[0-9a-f]{40}", upstream["revision"]):
         raise ValueError("Upstream source review needs an immutable official revision")
+
+
+def check(root=ROOT):
+    contract = json.loads((root / "compatibility.json").read_text())
+    versions = check_window(contract)
+    check_sdk_defaults(root, contract, versions)
+    check_native_tests(root, contract)
+    check_cluster(root, contract, versions)
+    check_lifecycle(root, contract, versions)
+    check_workflows(root, contract, versions)
+    check_pins(root)
 
 
 if __name__ == "__main__":
