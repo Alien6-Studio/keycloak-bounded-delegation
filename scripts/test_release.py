@@ -101,29 +101,29 @@ class ReleaseTests(unittest.TestCase):
                 release.verify_tag("example/extension", "v0.1.0-rc.1", changed.__getitem__)
 
     def test_stable_snapshot_and_malformed_tags_fail_before_network(self):
-        for tag in ("v0.1.0", "v0.1.2", "v0.2.0", "v0.1.0-SNAPSHOT", "main", "v01.0.0-rc.1", "v0.1.0-rc.1\n", "v0.1.0-rc.1;echo bad"):
+        for tag in ("v0.1.0", "v0.1.1", "v0.1.3", "v0.2.0", "v0.1.0-SNAPSHOT", "main", "v01.0.0-rc.1", "v0.1.0-rc.1\n", "v0.1.0-rc.1;echo bad"):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.verify_tag("example/extension", tag, lambda path: self.fail("unexpected network"))
 
     def test_stable_tag_keeps_the_same_signature_and_ancestry_guards(self):
         docs = self.metadata()
-        docs = {key.replace("v0.1.0-rc.1", "v0.1.1"): value for key, value in docs.items()}
-        docs["git/ref/tags/v0.1.1"]["ref"] = "refs/tags/v0.1.1"
-        docs["git/tags/" + "b" * 40]["tag"] = "v0.1.1"
-        result = release.verify_tag("example/extension", "v0.1.1", docs.__getitem__)
+        docs = {key.replace("v0.1.0-rc.1", "v0.1.2"): value for key, value in docs.items()}
+        docs["git/ref/tags/v0.1.2"]["ref"] = "refs/tags/v0.1.2"
+        docs["git/tags/" + "b" * 40]["tag"] = "v0.1.2"
+        result = release.verify_tag("example/extension", "v0.1.2", docs.__getitem__)
         self.assertFalse(result["prerelease"])
         docs["git/tags/" + "b" * 40]["verification"]["verified"] = False
         with self.assertRaises(ValueError):
-            release.verify_tag("example/extension", "v0.1.1", docs.__getitem__)
+            release.verify_tag("example/extension", "v0.1.2", docs.__getitem__)
 
     def test_stable_release_needs_the_declared_version_and_support_document(self):
-        self.assertFalse(release.release_version("0.1.1")["prerelease"])
+        self.assertFalse(release.release_version("0.1.2")["prerelease"])
         self.assertTrue(release.release_version("0.1.0-rc.2")["prerelease"])
         with tempfile.TemporaryDirectory() as temporary:
             with self.assertRaises(ValueError):
-                release.release_version("0.1.1", root=Path(temporary))
+                release.release_version("0.1.2", root=Path(temporary))
         with self.assertRaises(ValueError):
-            release.release_version("0.1.1", {"release": {"stable_version": "0.2.0"}})
+            release.release_version("0.1.2", {"release": {"stable_version": "0.2.0"}})
         with self.assertRaises(ValueError):
             release.release_version("0.1.0")
 
