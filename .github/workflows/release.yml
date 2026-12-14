@@ -65,8 +65,17 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Bootstrap the Maven wrapper with retries
-        run: for attempt in 1 2 3; do MVNW_VERBOSE=true MAVEN_USER_HOME="$PWD/.tools/maven-user" ./mvnw -B -v && exit 0; sleep 20; done; exit 1
+      - name: Bootstrap the Maven wrapper from Central
+        run: |
+          # Central mirrors can serve a stale 404 for a new release; keep the mirror that works for later steps.
+          for base in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2; do
+            if MVNW_REPOURL="$base" MVNW_VERBOSE=true MAVEN_USER_HOME="$PWD/.tools/maven-user" ./mvnw -B -v; then
+              echo "MVNW_REPOURL=$base" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
       - name: Requalify the exact tagged source and build release components
         run: MAVEN_REPO_LOCAL="$HOME/.m2/repository" make integration-test RELEASE_ASSETS=1 KEYCLOAK_VERSION=${{ matrix.keycloak }}
       - run: python3 scripts/release.py package --keycloak-version ${{ matrix.keycloak }} --output target/${{ matrix.keycloak }}/release
