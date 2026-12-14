@@ -48,8 +48,8 @@ jobs:
   qualify:
     env:
       SE_AVOID_STATS: 'true'
-      # Ride out Central throttling (429) while resolving artifacts, including the lifecycle baseline build.
-      MAVEN_ARGS: -Daether.connector.http.retryHandler.count=8 -Daether.connector.http.retryHandler.interval=15000
+      # Ride out Central throttling (429) while resolving artifacts, including the lifecycle baseline build (Resolver 2 keys).
+      MAVEN_ARGS: -Daether.transport.http.retryHandler.count=8 -Daether.transport.http.retryHandler.interval=15000
     needs: [eligibility, policy]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
