@@ -18,8 +18,8 @@ The 0.x administrative contract is still in initial development and its discover
 marker `experimental: true` stays part of the wire contract. Breaking changes need
 a new contract version and migration notes. Human delegation, cache-only state,
 mixed-version rolling upgrades, other topologies and sustained production load are
-outside qualification. Hanko operators before 1.2.4 accept extension rc.2 and
-0.1.0 at most; operator 1.2.4 accepts up to 0.1.1.
+outside qualification. Hanko operator 1.2.5 accepts extension 0.1.2; operator
+1.2.4 accepts up to 0.1.1 and earlier operators rc.2 and 0.1.0 at most.
 
 ## Reporting
 

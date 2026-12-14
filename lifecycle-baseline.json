@@ -4,9 +4,7 @@
   "revision": "eb25f6c71deeb39fe498317460eca4fa5501c09f",
   "tag": "v0.1.0",
   "published_jars": {
-    "26.7.5": "074a2d10e047a89e463520ebde91abca3cf534daf3ceb359aa3b2e2c6f70a02f",
-    "26.8.0": "c68d350b0ee9afa8011a87b8f0c2fd12bbf7cbe45f34b686709012277c8eb616",
-    "26.8.1": "90ff9faaba543a73f099214a591d84306b946ace1216674a272f569ca03ec799"
+    "26.7.5": "074a2d10e047a89e463520ebde91abca3cf534daf3ceb359aa3b2e2c6f70a02f"
   },
   "source_built": [
     "26.8.2"

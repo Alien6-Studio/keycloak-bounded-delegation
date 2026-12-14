@@ -2,12 +2,13 @@
 
 ## 0.1.2
 
+- Qualify and publish JARs for the stable Keycloak 26.7.5 and 26.8.2 SDKs only. 26.8.0 and 26.8.1 are superseded by 26.8.2; their 0.1.1 JARs remain available.
 - State the operator compatibility boundary correctly in generated release notes: Hanko operator 1.2.4 accepts extension 0.1.1 at most, and 0.1.2 needs an operator build that explicitly accepts it.
 - Pin the Hanko consumer harness to operator 1.2.4.
 - Consolidate the documentation: installation and administration move into the README, configuration and task authorization get dedicated pages, and superseded RFC, testing, release and upstream-proposal pages are removed.
 - Extend unit coverage of the provider, administration and task-context paths.
 - Update Maven to 3.10.3, Spotless to 3.12.0 and build-helper to 3.9.0. CI caches the Maven wrapper distribution and retries Central with backoff.
-- No change to the software-v1 wire contract, grant schema, administrative API or lifecycle baseline.
+- No change to the software-v1 wire contract, grant schema or administrative API. The lifecycle baseline keeps the published 0.1.0 JAR for 26.7.5 and the source-built 0.1.0 for 26.8.2.
 
 ## 0.1.1
 
