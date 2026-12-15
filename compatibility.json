@@ -53,7 +53,7 @@
   "integrations": {
     "hanko": {
       "repository": "Alien6-Studio/hankoshell-operator",
-      "revision": "40a8fea907ec398fa8204024c41a643976eb059e",
+      "revision": "f19249a16e94106ba6383c6b7e3721df2193d595",
       "root": "TestRealKeycloakBoundedDelegationExtension",
       "tests": [
         "TestRealKeycloakBoundedDelegationExtension",
