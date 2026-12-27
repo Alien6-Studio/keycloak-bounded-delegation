@@ -2,7 +2,7 @@
 
 ## Support policy
 
-Version `0.1.2` is the qualified release. Each JAR supports only its exact Keycloak
+Version `0.1.3` is the qualified release. Each JAR supports only its exact Keycloak
 SDK listed in [compatibility.json](compatibility.json), with Java 21. Every release
 JAR must pass, on the exact signed source, the native/console cases, two-node
 database-state cases and lifecycle invariants listed there, plus class-byte, SBOM,
@@ -12,14 +12,15 @@ Qualified scope: explicit realm activation, distinct confidential service-accoun
 clients, native Authorization Services permission intersection, bounded audience,
 lifetime and depth, replay refusal, console/Admin API administration, optional
 task authorization, the two-node shared-PostgreSQL `stateless` topology and
-coordinated 0.1.0-to-0.1.2 replacement, rollback and guarded removal.
+coordinated 0.1.0-to-0.1.3 replacement, rollback and guarded removal.
 
 The 0.x administrative contract is still in initial development and its discovery
 marker `experimental: true` stays part of the wire contract. Breaking changes need
 a new contract version and migration notes. Human delegation, cache-only state,
 mixed-version rolling upgrades, other topologies and sustained production load are
-outside qualification. Hanko operator 1.2.5 accepts extension 0.1.2; operator
-1.2.4 accepts up to 0.1.1 and earlier operators rc.2 and 0.1.0 at most.
+outside qualification. Hanko operator 1.2.5 accepts up to extension
+0.1.2, operator 1.2.4 up to 0.1.1 and earlier operators rc.2 and 0.1.0 at most;
+0.1.3 needs a later operator that explicitly accepts it.
 
 ## Reporting
 

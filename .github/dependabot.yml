@@ -9,6 +9,10 @@ updates:
         patterns:
           - org.junit.*
           - org.apache.maven.plugins:*
+    ignore:
+      # Test-only copy of the RESTEasy version shipped by Keycloak; it moves with the SDK.
+      - dependency-name: org.jboss.resteasy:*
+        update-types: [version-update:semver-major]
     # SDK upgrades require updating and qualifying the exact compatibility matrix.
   - package-ecosystem: github-actions
     directory: /
