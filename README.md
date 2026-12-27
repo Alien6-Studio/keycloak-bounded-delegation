@@ -3,9 +3,9 @@
 [![CI](https://github.com/Alien6-Studio/keycloak-bounded-delegation/actions/workflows/ci.yml/badge.svg)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Java 21](https://img.shields.io/badge/Java-21-007396)](CONTRIBUTING.md)
-[![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.2-4d4d4d)](compatibility.json)
+[![Keycloak compatibility](https://img.shields.io/badge/Keycloak-26.7.5%20%7C%2026.8.4-4d4d4d)](compatibility.json)
 [![Contract: 0.x](https://img.shields.io/badge/contract-initial%20development-orange)](SECURITY.md#support-policy)
-[![Release 0.1.2](https://img.shields.io/badge/release-0.1.2-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.2)
+[![Release 0.1.3](https://img.shields.io/badge/release-0.1.3-blue)](https://github.com/Alien6-Studio/keycloak-bounded-delegation/releases/tag/v0.1.3)
 
 Identity and bounded delegation for **agentic infrastructure**, built on
 Keycloak's software service accounts.
@@ -56,15 +56,15 @@ protocol-independent delegation controls. See the [architecture](docs/architectu
 ## Install
 
 Use the JAR matching the exact Keycloak server version (**26.7.5** or
-**26.8.2**) with Java 21. For Keycloak 26.8.2:
+**26.8.4**) with Java 21. For Keycloak 26.8.4:
 
 ```sh
-gh release download v0.1.2 --repo Alien6-Studio/keycloak-bounded-delegation \
-  --pattern bounded-delegation-0.1.2-keycloak-26.8.2.jar --pattern SHA256SUMS
+gh release download v0.1.3 --repo Alien6-Studio/keycloak-bounded-delegation \
+  --pattern bounded-delegation-0.1.3-keycloak-26.8.4.jar --pattern SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS
-gh attestation verify bounded-delegation-0.1.2-keycloak-26.8.2.jar \
+gh attestation verify bounded-delegation-0.1.3-keycloak-26.8.4.jar \
   --repo Alien6-Studio/keycloak-bounded-delegation
-cp bounded-delegation-0.1.2-keycloak-26.8.2.jar "$KEYCLOAK_HOME/providers/"
+cp bounded-delegation-0.1.3-keycloak-26.8.4.jar "$KEYCLOAK_HOME/providers/"
 "$KEYCLOAK_HOME/bin/kc.sh" build --features=stateless,declarative-ui
 ```
 
@@ -72,14 +72,16 @@ Restart every node with the same features. `stateless` keeps single-use state in
 the database (the qualified two-node topology uses shared PostgreSQL);
 `declarative-ui` enables the console forms and can be omitted for API-only use.
 Never install the sources or Javadoc JARs in `providers/`. To build from source:
-`./mvnw -Dkeycloak.version=26.8.2 verify` produces
-`target/26.8.2/bounded-delegation-keycloak-26.8.2.jar`.
+`./mvnw -Dkeycloak.version=26.8.4 verify` produces
+`target/26.8.4/bounded-delegation-keycloak-26.8.4.jar`.
 
-Keycloak 26.8.0 and 26.8.1 are superseded by 26.8.2: upgrade Keycloak, or keep
-extension 0.1.1, whose release still covers them.
+Keycloak 26.8.0 to 26.8.3 are superseded by 26.8.4, which carries security fixes:
+upgrade Keycloak. Until then, extension 0.1.2 still covers 26.8.2, and 0.1.1 covers
+26.8.0 and 26.8.1. No release covers 26.8.3.
 
-Hanko operator 1.2.5 accepts extension 0.1.2; operator 1.2.4 accepts up to 0.1.1
-and earlier operators rc.2 and 0.1.0 at most. Upgrade the operator first (see
+Hanko operator 1.2.5 accepts up to extension 0.1.2, operator 1.2.4 up to 0.1.1 and
+earlier operators rc.2 and 0.1.0 at most. Extension 0.1.3 needs a later operator
+that explicitly accepts it: upgrade the operator first (see
 [Hanko integration](docs/integrations/hanko.md)).
 
 ## Configure
@@ -129,5 +131,5 @@ remain valid until expiry. See [SECURITY.md](SECURITY.md).
 
 Build with **JDK 21** and the Maven wrapper (`./mvnw verify`), then run the
 functional and console tests against a real Keycloak distribution with
-`make integration-test KEYCLOAK_VERSION=26.8.2`. See [CONTRIBUTING.md](CONTRIBUTING.md)
+`make integration-test KEYCLOAK_VERSION=26.8.4`. See [CONTRIBUTING.md](CONTRIBUTING.md)
 for the test matrix and release process.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Qualify and publish JARs for the stable Keycloak 26.7.5 and 26.8.4 SDKs only, and make 26.8.4 the default SDK. 26.8.4 supersedes 26.8.2 and carries the security fixes of 26.8.3 and 26.8.4; the 0.1.2 JAR for 26.8.2 remains available.
+- State the operator compatibility boundary: Hanko operator 1.2.5 accepts extension 0.1.2 at most, and 0.1.3 needs an operator build that explicitly accepts it. The pinned consumer harness covers Keycloak 26.7.5 until such an operator is pinned.
+- Update Surefire and Failsafe to 3.7.0, the source plugin to 3.5.0, the Maven wrapper to 3.4.0 and PyYAML to 6.0.5. RESTEasy stays on 6.2.19.Final, the version shipped by Keycloak; its major updates are no longer proposed separately.
+- No change to the software-v1 wire contract, grant schema or administrative API. The lifecycle baseline keeps the published 0.1.0 JAR for 26.7.5 and uses the source-built 0.1.0 for 26.8.4.
+
 ## 0.1.2
 
 - Qualify and publish JARs for the stable Keycloak 26.7.5 and 26.8.2 SDKs only. 26.8.0 and 26.8.1 are superseded by 26.8.2; their 0.1.1 JARs remain available.
