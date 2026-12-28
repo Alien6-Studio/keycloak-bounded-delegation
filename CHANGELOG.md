@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pin the Hanko consumer harness to operator 1.3.0, which accepts extension 0.1.3, and cover Keycloak 26.7.5 and 26.8.4.
+
 ## 0.1.3
 
 - Qualify and publish JARs for the stable Keycloak 26.7.5 and 26.8.4 SDKs only, and make 26.8.4 the default SDK. 26.8.4 supersedes 26.8.2 and carries the security fixes of 26.8.3 and 26.8.4; the 0.1.2 JAR for 26.8.2 remains available.

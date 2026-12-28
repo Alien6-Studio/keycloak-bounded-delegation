@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        keycloak: ["26.7.5"]
+        keycloak: ["26.7.5", "26.8.4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Alien6-Studio/hankoshell-operator
-          ref: f19249a16e94106ba6383c6b7e3721df2193d595
+          ref: 4f734ec3d9aefdd786f511bd5e76a66f85681840
           path: qualification
           persist-credentials: false
       - run: MAVEN_REPO_LOCAL="$HOME/.m2/repository" make consumer-test KEYCLOAK_VERSION=${{ matrix.keycloak }} QUALIFICATION_DIR="$GITHUB_WORKSPACE/qualification"

@@ -234,7 +234,7 @@ def assemble(incoming, output, dry_run=False):
         "Provided Keycloak dependencies are inventoried but not shaded into the provider.", "",
         "Two-node replay and coordinated provider replacement are qualified only for the recorded database-backed topology and exact SDKs.",
         "Mixed-version rolling upgrades, sustained production load, human delegation and cache-only recovery remain unqualified.",
-        "Hanko operators before 1.2.4 accept rc.2 and 0.1.0 at most, 1.2.4 accepts up to 0.1.1, and 1.2.5 accepts up to 0.1.2; use an operator build explicitly accepting " + version + " before upgrading that deployment.",
+        "Hanko operators before 1.2.4 accept rc.2 and 0.1.0 at most, 1.2.4 accepts up to 0.1.1, 1.2.5 accepts up to 0.1.2, and 1.3.0 accepts up to 0.1.3; use an operator build explicitly accepting " + version + " before upgrading that deployment.",
         "Offline JWT revocation is bounded by expiry. Withdraw grants and wait their maximum lifetime before removing enforcement.", "",
         "Verify SHA256SUMS and `gh attestation verify ASSET --repo Alien6-Studio/keycloak-bounded-delegation` before installation.",
         "Copy only the provider JAR matching your Keycloak SDK into providers/ and rebuild the server.", "",

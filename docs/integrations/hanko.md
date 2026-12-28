@@ -23,15 +23,14 @@ Hanko pins its own reviewed extension commit. A release here does not silently
 upgrade or enable a consumer's deployment. The software-v1 administrative wire
 contract is retained while the upstream design is discussed independently.
 
-The pinned harness (operator 1.2.5) covers Keycloak **26.7.5** among the SDKs
-qualified here and explicitly accepts extension rc.2, 0.1.0, 0.1.1 and 0.1.2 with
-every existing software/task guard. It refuses 0.1.3 and has no Keycloak 26.8.4
-fixture until a later operator revision is pinned. Its window is
+The pinned harness (operator 1.3.0) covers Keycloak **26.7.5 and 26.8.4** and
+explicitly accepts extension rc.2 and 0.1.0 to 0.1.3 with every existing
+software/task guard. Its window is
 recorded separately under `integrations.hanko.keycloak`. Unsupported consumer
 SDKs are rejected before build or Docker access.
 
-**Hanko operator 1.2.5 accepts up to extension 0.1.2**, so 0.1.3 needs a later
-operator; operator 1.2.4 accepts up to 0.1.1 and earlier published operators rc.2
+**Extension 0.1.3 needs Hanko operator 1.3.0.** Operator 1.2.5 accepts up to
+extension 0.1.2; operator 1.2.4 accepts up to 0.1.1 and earlier published operators rc.2
 and 0.1.0 at most (operator 1.1.0: rc.2 only). Installing an extension does not
 upgrade an operator's compiled capability checks: upgrade the operator first, or
 keep an accepted extension version. Preserve the database, native identities and journals
