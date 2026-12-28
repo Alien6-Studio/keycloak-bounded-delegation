@@ -79,9 +79,9 @@ Keycloak 26.8.0 to 26.8.3 are superseded by 26.8.4, which carries security fixes
 upgrade Keycloak. Until then, extension 0.1.2 still covers 26.8.2, and 0.1.1 covers
 26.8.0 and 26.8.1. No release covers 26.8.3.
 
-Hanko operator 1.2.5 accepts up to extension 0.1.2, operator 1.2.4 up to 0.1.1 and
-earlier operators rc.2 and 0.1.0 at most. Extension 0.1.3 needs a later operator
-that explicitly accepts it: upgrade the operator first (see
+Extension 0.1.3 needs Hanko operator 1.3.0. Operator 1.2.5 accepts up to extension
+0.1.2, operator 1.2.4 up to 0.1.1 and earlier operators rc.2 and 0.1.0 at most:
+upgrade the operator first (see
 [Hanko integration](docs/integrations/hanko.md)).
 
 ## Configure

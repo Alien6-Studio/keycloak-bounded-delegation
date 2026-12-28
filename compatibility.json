@@ -53,7 +53,7 @@
   "integrations": {
     "hanko": {
       "repository": "Alien6-Studio/hankoshell-operator",
-      "revision": "f19249a16e94106ba6383c6b7e3721df2193d595",
+      "revision": "4f734ec3d9aefdd786f511bd5e76a66f85681840",
       "root": "TestRealKeycloakBoundedDelegationExtension",
       "tests": [
         "TestRealKeycloakBoundedDelegationExtension",
@@ -78,7 +78,8 @@
         "TestRealKeycloakBoundedDelegationExtension/short_inputs_bound_output_and_expired_inputs_cannot_issue_again"
       ],
       "keycloak": [
-        "26.7.5"
+        "26.7.5",
+        "26.8.4"
       ]
     }
   },
